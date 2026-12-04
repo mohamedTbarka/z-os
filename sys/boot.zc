@@ -1,0 +1,88 @@
+// Startup script. The kernel compiles and runs this at boot, exactly as if
+// it had been typed at the prompt.
+
+I64 Fib(I64 n)
+{
+  if (n < 2) return n;
+  return Fib(n - 1) + Fib(n - 2);
+}
+
+// A fan of coloured lines.
+U0 Lines()
+{
+  I64 i;
+  Cls;
+  for (i = 0; i < 640; i += 8)
+    Line(i, 0, 639 - i, 479, 1 + i / 8 % 15);
+  for (i = 0; i < 480; i += 8)
+    Line(0, 479 - i, 639, i, 1 + i / 8 % 15);
+  GotoXY(0, 59);
+}
+
+// The Mandelbrot set in fixed-point arithmetic (1.0 is 4096).
+U0 Mandel()
+{
+  I64 px, py, x0, y0, x, y, t, n;
+  Cls;
+  for (py = 0; py < 480; py++) {
+    y0 = (py - 240) * 4096 / 200;
+    for (px = 0; px < 640; px++) {
+      x0 = (px - 440) * 4096 / 200;
+      x = 0;
+      y = 0;
+      n = 0;
+      while (n < 48 && x * x + y * y < 4 * 4096 * 4096) {
+        t = (x * x - y * y) / 4096 + x0;
+        y = 2 * x * y / 4096 + y0;
+        x = t;
+        n++;
+      }
+      if (n < 48) Plot(px, py, 1 + n % 15);
+    }
+  }
+  GotoXY(0, 59);
+}
+
+// A ball that bounces until a key is pressed.
+U0 Bounce()
+{
+  I64 x = 320, y = 240, dx = 3, dy = 2;
+  Cls;
+  while (!KeyHit) {
+    Circle(x, y, 12, 0);
+    x += dx;
+    y += dy;
+    if (x < 12 || x > 627) dx = -dx;
+    if (y < 12 || y > 467) dy = -dy;
+    Circle(x, y, 12, 14);
+    Sleep(10);
+  }
+  Cls;
+}
+
+// A scale on the PC speaker.
+U0 Tune()
+{
+  I64 i, notes[8];
+  notes[0] = 262; notes[1] = 294; notes[2] = 330; notes[3] = 349;
+  notes[4] = 392; notes[5] = 440; notes[6] = 494; notes[7] = 523;
+  for (i = 0; i < 8; i++) {
+    Snd(notes[i]);
+    Sleep(150);
+  }
+  Snd(0);
+}
+
+"The prompt is a compiler: each line becomes machine code and runs.\n";
+"Try  ";
+Color(15, 0);
+"Help;";
+Color(7, 0);
+"  or  ";
+Color(15, 0);
+"Mandel;";
+Color(7, 0);
+"  or  ";
+Color(15, 0);
+"\"%%d\\n\", Fib(20);\n\n";
+Color(7, 0);
