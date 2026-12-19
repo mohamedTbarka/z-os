@@ -19,10 +19,14 @@ typedef struct {
 
 /* Give up on what is running. In a draw function, the window manager drops
  * it; in a terminal, back to its prompt. */
+static char last_words[MAX_TASKS][64];     /* why each background task ended */
+
 __attribute__((noreturn)) static void stop(const char *why)
 {
     if (wm_drawing)
         wm_draw_abort(why);
+    if (cur->daemon)
+        ksnprintf(last_words[cur->slot], sizeof last_words[0], "%s", why);
     snd(0);
     key_flush();
     cur->brk = 0;
@@ -37,7 +41,7 @@ __attribute__((noreturn)) static void stop(const char *why)
 }
 
 static void on_overflow(void) { stop("Stack overflow."); }
-static void on_fault(void) { stop(wm_drawing ? "The draw function failed: stopped." : "Back to the prompt."); }
+static void on_fault(void) { stop(wm_drawing ? "The draw function failed: stopped." : cur->daemon ? fault_text : "Back to the prompt."); }
 
 /* Compiled into every loop; runs when `attention` is set. */
 static void on_attention(void)
@@ -72,7 +76,7 @@ static i64 b_taskself(void) { return cur->slot; }
 static i64 b_kill(i64 slot)
 {
     Task *t = task_at(slot);
-    if (!t || !t->cols || t == cur || wm_drawing)   /* not the window manager, not itself */
+    if (!t || !(t->cols || t->daemon) || t == cur || wm_drawing)   /* not the window manager, not itself */
         return 0;
     task_kill(t);
     return 1;
@@ -164,6 +168,73 @@ static i64 b_cursor(i64 col, i64 row)
 static i64 b_eval(const char *src) { return zc_eval(src); }
 static i64 b_errmsg(void) { return (i64)zc_error(); }
 static i64 b_source(void) { return (i64)boot_zc; }
+
+/* ---- background tasks ---- */
+
+/* A ZC function of no arguments, run by a task without a window. When it
+ * fails, or returns, the task ends, and Why(slot) says what happened. */
+static void daemon_main(void *fn)
+{
+    cur->has_jb = 1;
+    if (!__builtin_setjmp(cur->jb)) {
+        ((void (*)(void))fn)();
+        ksnprintf(last_words[cur->slot], sizeof last_words[0], "it returned");
+    }
+    task_exit();
+}
+
+static i64 b_daemon(const char *name, void *fn, i64 colour)
+{
+    if (wm_drawing || !fn)
+        return -1;
+    Task *t = task_spawn(name, daemon_main, fn, 0, 0);
+    if (!t)
+        return -1;
+    t->daemon = 1;
+    t->colour = colour < 0 ? 255 : colour & 255;
+    last_words[t->slot][0] = 0;
+    return t->slot;
+}
+
+static i64 b_why(i64 slot)
+{
+    if (slot < 0 || slot >= MAX_TASKS || !last_words[slot][0])
+        return 0;
+    return (i64)last_words[slot];
+}
+
+static i64 b_say(const char *text)
+{
+    Task *t = wm_target();
+    int colour = t->daemon ? (t->colour == 255 ? 6 : t->colour) : 7;
+    wm_say(t->title, colour, text);
+    t->spoke = ticks;
+    return 0;
+}
+
+static i64 b_diwan(i64 i) { int c; return (i64)wm_diwan(i, &c); }
+static i64 b_diwanc(i64 i) { int c = 7; return wm_diwan(i, &c) ? c : -1; }
+static i64 b_layer(i64 where, void *fn) { if (!wm_drawing) wm_layer(where, fn); return 0; }
+static i64 b_idle(void) { return ticks - last_input; }
+static i64 b_jitter(void) { return jitter >> 1; }
+static i64 b_heapcheck(void) { return heap_check(); }
+static i64 b_clock(void) { return rtc_seconds(); }
+static i64 b_taskwin(i64 slot) { Task *t = task_at(slot); return t ? t->cols > 0 : 0; }
+static i64 b_taskdaemon(i64 slot) { Task *t = task_at(slot); return t ? t->daemon : 0; }
+static i64 b_taskprog(i64 slot) { Task *t = task_at(slot); return t ? (i64)(t->prog ? t->prog : t->title) : 0; }
+
+/* FNV-1a over n bytes from p, as a positive number. */
+static i64 b_hash(const u8 *p, i64 n)
+{
+    u64 h = 0xCBF29CE484222325UL;
+    for (i64 i = 0; i < n; i++)
+        h = (h ^ p[i]) * 0x100000001B3UL;
+    return h >> 1;
+}
+
+/* The kernel's code and constant data: 0 where they begin, 1 where they end. */
+extern const char _start[], __rodata_end[];
+static i64 b_ktext(i64 which) { return which ? (i64)__rodata_end : (i64)_start; }
 static i64 b_term(void) { shell_open(""); return 0; }
 static i64 b_exit(void) { if (!wm_drawing) task_exit(); return 0; }
 
@@ -294,6 +365,12 @@ static const struct {
     {"Cell", b_cell, 4},          {"Cols", b_cols, 0},          {"Rows", b_rows, 0},
     {"Cursor", b_cursor, 2},      {"Eval", b_eval, 1},          {"ErrMsg", b_errmsg, 0},
     {"Source", b_source, 0},
+    {"Daemon", b_daemon, 3},      {"Why", b_why, 1},            {"Say", b_say, 1},
+    {"Said", b_diwan, 1},         {"SaidColour", b_diwanc, 1}, {"Layer", b_layer, 2},
+    {"Idle", b_idle, 0},          {"Jitter", b_jitter, 0},      {"HeapCheck", b_heapcheck, 0},
+    {"Clock", b_clock, 0},        {"Hash", b_hash, 2},          {"KText", b_ktext, 1},
+    {"TaskWin", b_taskwin, 1},    {"TaskDaemon", b_taskdaemon, 1},  {"TaskProg", b_taskprog, 1},
+    {"StrPrint", ksnprintf, -1},
 };
 
 /* ---- line input ---- */

@@ -8,6 +8,7 @@ volatile u8 hotkey;
 volatile i64 mouse_x, mouse_y;
 volatile u8 mouse_buttons, mouse_pressed;
 void (*fault_hook)(void);
+char fault_text[64];
 
 /* ---- serial port (COM1): mirrors the console, and accepts typed input ---- */
 
@@ -168,13 +169,16 @@ static void scancode(u8 sc)
     if (!down || sc >= 0x58)
         return;
     if (sc >= 0x3B && sc <= 0x3E) {     /* F1-F4 belong to the window manager */
-        hotkey = sc;
+        input_mark();
+        if (!wm_veiled)
+            hotkey = sc;
         return;
     }
     if (sc >= 0x3F && sc <= 0x44) {     /* F5-F10 go to the program */
         key_post(KEY_F5 + sc - 0x3F);
         return;
     }
+
     char c = altgr ? map_altgr[layout][sc] : shift ? map_shift[layout][sc] : map_base[layout][sc];
     if (caps) {
         if (c >= 'a' && c <= 'z')
@@ -255,9 +259,38 @@ static void mouse_byte(u8 b)
 
     mouse_x = x < 0 ? 0 : x >= screen_w ? screen_w - 1 : x;
     mouse_y = y < 0 ? 0 : y >= screen_h ? screen_h - 1 : y;
+    if (packet[1] || packet[2] || buttons != mouse_buttons)
+        input_mark();
     mouse_pressed |= buttons & ~mouse_buttons;
     mouse_buttons = buttons;
     wm_dirty = 1;
+}
+
+/* ---- the battery clock (CMOS) ---- */
+
+static u8 cmos(u8 r)
+{
+    outb(0x70, r);
+    return inb(0x71);
+}
+
+static int bcd(u8 v) { return (v & 15) + (v >> 4) * 10; }
+
+i64 rtc_seconds(void)
+{
+    for (int i = 0; i < 100000 && (cmos(0x0A) & 0x80); i++)     /* not while it ticks */
+        ;
+    u8 s = cmos(0), m = cmos(2), h = cmos(4), mode = cmos(0x0B);
+    int pm = h & 0x80;
+    h &= 0x7F;
+    if (!(mode & 4)) {
+        s = bcd(s);
+        m = bcd(m);
+        h = bcd(h);
+    }
+    if (!(mode & 2))                    /* a 12-hour clock */
+        h = h % 12 + (pm ? 12 : 0);
+    return (i64)h * 3600 + m * 60 + s;
 }
 
 /* ---- power ---- */
@@ -414,6 +447,7 @@ static void fault(u64 vec, struct iframe *f, u64 err)
 {
     const char *name = fault_names[vec] ? fault_names[vec] : "fault";
     kprintf("\n*** CPU exception %d (%s) at %p, error code %x\n", vec, name, f->rip, err);
+    ksnprintf(fault_text, sizeof fault_text, "CPU exception %d (%s)", vec, name);
     if (!fault_hook) {
         kprintf("System halted.\n");
         for (;;)

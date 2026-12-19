@@ -29,6 +29,28 @@ static DC layer_dc, draw_dc;
 static void *draw_jb[5];
 static u64 draw_deadline;
 
+/* Two layers that background tasks may draw: the desktop, under the windows,
+ * and a veil over everything, top bar included. */
+volatile u8 wm_veiled;
+static struct {
+    void (*fn)(i64 w, i64 h);
+    Task *owner;
+    int slot;
+} layers[2];
+
+/* What the background tasks said: the latest in the top bar for a while,
+ * and the last DIWAN of them kept, with the time of the battery clock. */
+#define DIWAN 64
+#define VOICE_MS 6000
+static struct {
+    char text[96];
+    u8 colour;
+} diwan[DIWAN];
+static int ndiwan;
+static char voice[80];
+static int voice_colour;
+static u64 voice_until;
+
 static Task *grab;                  /* window being moved or resized */
 static int resizing, grab_x, grab_y;
 
@@ -202,6 +224,11 @@ static void pointer(void)
 {
     int x = mouse_x, y = mouse_y;
 
+    if (wm_veiled) {
+        mouse_pressed = 0;
+        return;
+    }
+
     __asm__ volatile("cli");
     u8 pressed = mouse_pressed;
     mouse_pressed = 0;
@@ -315,15 +342,121 @@ static void window(Task *t)
     wm_drawing = NULL;
 }
 
+/* ---- layers, and what background tasks say ---- */
+
+void wm_layer(int where, void (*fn)(i64 w, i64 h))
+{
+    if (where < 0 || where > 1)
+        return;
+    layers[where].fn = fn;
+    layers[where].owner = cur;
+    layers[where].slot = cur->slot;
+    if (where == 1)
+        wm_veiled = fn != NULL;
+    wm_dirty = 1;
+}
+
+static void layer(int where)
+{
+    Task *t = layers[where].owner;
+    if (!layers[where].fn)
+        return;
+    if (task_at(layers[where].slot) != t || t->state == TASK_DEAD) {
+        layers[where].fn = NULL;            /* its task has ended */
+        if (where == 1)
+            wm_veiled = 0;
+        return;
+    }
+    draw_dc = (DC){screen.buf, 0, 0, 0, 0, screen_w, screen_h, NULL};
+    draw_deadline = ticks + DRAW_MS;
+    wm_drawing = t;
+    if (__builtin_setjmp(draw_jb)) {
+        layers[where].fn = NULL;
+        if (where == 1)
+            wm_veiled = 0;
+    } else {
+        layers[where].fn(screen_w, screen_h);
+    }
+    wm_drawing = NULL;
+}
+
+void wm_say(const char *who, int colour, const char *text)
+{
+    i64 s = rtc_seconds();
+    int k = ndiwan % DIWAN;
+    ksnprintf(diwan[k].text, sizeof diwan[k].text, "%02d:%02d:%02d %s: %s",
+              s / 3600, s / 60 % 60, s % 60, who, text);
+    diwan[k].colour = colour;
+    ndiwan++;
+    ksnprintf(voice, sizeof voice, "%s: %s", who, text);
+    voice_colour = colour;
+    voice_until = ticks + VOICE_MS;
+    wm_dirty = 1;
+}
+
+const char *wm_diwan(int i, int *colour)
+{
+    if (i < 0 || i >= ndiwan || i >= DIWAN)
+        return NULL;
+    int k = (ndiwan - 1 - i) % DIWAN;
+    *colour = diwan[k].colour;
+    return diwan[k].text;
+}
+
+/* A background task in the top bar: a lozenge of its colour, of every colour
+ * for the patched cloak (255), underlined while what it said is shown. */
+static void lozenge(int x, Task *t)
+{
+    for (int i = 0; i < 4; i++) {
+        int c = t->colour, d = t->colour;
+        if (c == 255) {
+            c = 1 + (ticks / 300 + x / 9) % 14;
+            d = 1 + (ticks / 300 + x / 9 + 5) % 14;
+        }
+        gfx_rect(&screen, x + 3 - i, 1 + i, 1 + 2 * i, 1, c);
+        gfx_rect(&screen, x + 3 - i, 7 - i, 1 + 2 * i, 1, d);
+    }
+    if (t->spoke && ticks - t->spoke < VOICE_MS)
+        gfx_rect(&screen, x, 9, 7, 1, t->colour == 255 ? 14 : t->colour);
+}
+
 static void bar(void)
 {
-    char text[32];
+    char text[32], said[80];
 
     gfx_rect(&screen, 0, 0, screen_w, BAR, C_BAR);
     gfx_text(&screen, 4, 1, "Z", 14);
     gfx_text(&screen, 28, 1, "F1 help   F2 new terminal   F3 next window   F4 close", C_DIM);
     ksnprintf(text, sizeof text, "%d MiB free", (i64)(heap_free() >> 20));
-    gfx_text(&screen, screen_w - 4 - strlen(text) * CELL, 1, text, C_DIM);
+    int x = screen_w - 4 - strlen(text) * CELL;
+    gfx_text(&screen, x, 1, text, C_DIM);
+
+    x -= 8;
+    for (int i = MAX_TASKS - 1; i >= 0; i--) {
+        Task *t = task_at(i);
+        if (t && t->daemon && t->state != TASK_DEAD) {
+            x -= 9;
+            lozenge(x, t);
+        }
+    }
+    if (ticks < voice_until) {
+        int left = 28 + 56 * CELL, room = (x - 8 - left) / CELL;
+        int n = strlen(voice);
+        if (room > (int)sizeof said - 1)
+            room = sizeof said - 1;
+        if (room > 3) {
+            if (n > room) {
+                memcpy(said, voice, room - 2);
+                said[room - 2] = '.';
+                said[room - 1] = '.';
+                said[room] = 0;
+                n = room;
+            } else {
+                memcpy(said, voice, n + 1);
+            }
+            gfx_text(&screen, x - 8 - n * CELL, 1, said, voice_colour);
+        }
+    }
 }
 
 static void arrow(int x, int y)
@@ -341,16 +474,21 @@ static void arrow(int x, int y)
 static void compose(void)
 {
     gfx_rect(&screen, 0, 0, screen_w, screen_h, C_DESK);
+    layer(0);
     for (int i = 0; i < norder; i++)
         window(order[i]);
 
     bar();
-    arrow(mouse_x, mouse_y);
+    layer(1);
+    if (!wm_veiled)
+        arrow(mouse_x, mouse_y);
     gfx_present();
 }
 
 static int animated(void)
 {
+    if (layers[0].fn || layers[1].fn || ticks < voice_until + 100)
+        return 1;
     for (int i = 0; i < norder; i++)
         if (order[i]->draw)
             return 1;

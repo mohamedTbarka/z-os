@@ -197,9 +197,20 @@ void task_reap(void)
 
 /* ---- keys ---- */
 
+volatile u64 last_input, jitter;
+
+void input_mark(void)
+{
+    last_input = ticks;
+    jitter = (jitter << 7 | jitter >> 57) ^ rdtsc();
+}
+
 void key_post(u8 c)
 {
     Task *t = focus;
+    input_mark();
+    if (wm_veiled)                      /* the key only lifts the veil */
+        return;
     if (t && (t->khead + 1) % sizeof t->keys != t->ktail) {
         t->keys[t->khead] = c;
         t->khead = (t->khead + 1) % sizeof t->keys;
@@ -209,6 +220,8 @@ void key_post(u8 c)
 void key_break(void)
 {
     Task *t = focus;
+    if (wm_veiled)
+        return;
     if (t)
         t->brk = 1;
     attention = 1;

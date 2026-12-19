@@ -35,6 +35,7 @@ void heap_init(void);
 void *kmalloc(u64 n);
 void kfree(void *p);
 u64 heap_free(void);
+i64 heap_check(void);                /* number of blocks, or minus the first broken one */
 u64 heap_total(void);
 
 /* gfx.c: drawing into screen-sized buffers of one byte per pixel */
@@ -78,7 +79,7 @@ void gfx_char(DC *dc, i64 x, i64 y, int ch, int fg, int bg);    /* bg < 0: none 
 void gfx_text(DC *dc, i64 x, i64 y, const char *s, int fg);
 
 /* task.c: tasks take turns; each may own a window, which is a grid of text */
-#define MAX_TASKS 16
+#define MAX_TASKS 32
 extern int max_cols, max_rows;      /* the screen, in characters */
 
 enum { TASK_RUN, TASK_SLEEP, TASK_KEYS, TASK_DEAD };
@@ -103,6 +104,8 @@ typedef struct Task {
     u16 *cells;                     /* max_rows x max_cols: character | fg << 8 | bg << 12 */
     int cx, cy;
     u8 fg, bg, cursor;
+    u8 daemon, colour;              /* a background task, and its colour in the top bar */
+    u64 spoke;                      /* when it last spoke in the top bar (Say) */
     u8 *layer;                      /* what it drew, or NULL: see win.c */
     void (*draw)(i64 w, i64 h);     /* called for every frame */
     const char *prog;               /* the program it is running, for F1 */
@@ -127,6 +130,9 @@ void task_reap(void);
 Task *task_at(int slot);            /* NULL when the slot is empty */
 u64 task_time(const Task *t);       /* clock cycles it has run; NULL: cycles spent idle */
 
+extern volatile u64 last_input;     /* when a key, the mouse or the serial port last moved */
+extern volatile u64 jitter;         /* the clock cycle counter at each of those, stirred */
+void input_mark(void);
 void key_post(u8 c);                /* from interrupts: a key for the focused window */
 void key_break(void);               /* from interrupts: Ctrl+C */
 int key_poll(void);                 /* 0 when no key is waiting */
@@ -150,7 +156,11 @@ void wm_add(Task *t);
 void wm_remove(Task *t);
 DC *wm_dc(void);                    /* where the running code draws */
 Task *wm_target(void);              /* whose window that is */
-void wm_clear(void);                /* erase a window's text and drawing */
+void wm_clear(void);
+extern volatile u8 wm_veiled;       /* a veil covers the screen: input only lifts it */
+void wm_layer(int where, void (*fn)(i64 w, i64 h));    /* 0 under the windows, 1 over all */
+void wm_say(const char *who, int colour, const char *text);
+const char *wm_diwan(int i, int *colour);              /* i-th latest thing said, or NULL */                /* erase a window's text and drawing */
 void wm_draw_tick(void);            /* stops a draw function that takes too long */
 __attribute__((noreturn)) void wm_draw_abort(const char *why);
 
@@ -173,6 +183,8 @@ extern volatile i64 mouse_x, mouse_y;
 extern volatile u8 mouse_buttons;   /* 1 left, 2 right, 4 middle */
 extern volatile u8 mouse_pressed;   /* buttons pressed since last cleared */
 extern void (*fault_hook)(void);    /* where a CPU exception resumes */
+extern char fault_text[64];         /* what the last one was */
+i64 rtc_seconds(void);              /* the battery clock: seconds since midnight */
 
 void serial_init(void);
 void serial_putc(char c);

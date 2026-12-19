@@ -18,6 +18,7 @@ struct e820 {
 };
 
 static Blk *head;
+static u8 *heap_end;
 
 void heap_init(void)
 {
@@ -31,6 +32,7 @@ void heap_init(void)
     if (end > HEAP_LIMIT)
         end = HEAP_LIMIT;
 
+    heap_end = (u8 *)end;
     head = (Blk *)HEAP_START;
     head->size = end - HEAP_START - sizeof(Blk);
     head->next = NULL;
@@ -76,6 +78,22 @@ u64 heap_total(void)
     u64 n = 0;
     for (Blk *b = head; b; b = b->next)
         n += b->size;
+    return n;
+}
+
+/* Every block must end where the next begins, and the last at the end of
+ * RAM: a program that writes past what it was given breaks the header that
+ * follows. Nothing is followed before it is known to be inside the heap. */
+i64 heap_check(void)
+{
+    i64 n = 0;
+    for (Blk *b = head; b; b = b->next) {
+        u8 *end = (u8 *)(b + 1) + b->size;
+        if (b->free > 1 || b->size > (u64)(heap_end - (u8 *)(b + 1)) ||
+            (b->next ? (u8 *)b->next != end : end != heap_end))
+            return -(i64)(u64)b;
+        n++;
+    }
     return n;
 }
 

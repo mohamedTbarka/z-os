@@ -108,13 +108,13 @@ U0 Drift()
 
 // What is running, in the manner of htop: processor and memory meters, then
 // one line per task. Up and Down choose a task, k ends it, q leaves.
-I64 top_time[17], top_share[17], top_sel = 0, top_last = 0, top_ms = 1;   // 16: idle
+I64 top_time[33], top_share[33], top_sel = 0, top_last = 0, top_ms = 1;   // 32: idle
 
 U0 TopSample()
 {
-  I64 i, t, total = 0, d[17], elapsed = Ticks - top_last;
-  for (i = 0; i <= 16; i++) {
-    if (i < 16) t = TaskTime(i); else t = IdleTime;
+  I64 i, t, total = 0, d[33], elapsed = Ticks - top_last;
+  for (i = 0; i <= 32; i++) {
+    if (i < 32) t = TaskTime(i); else t = IdleTime;
     d[i] = t - top_time[i];
     if (d[i] < 0) d[i] = t;             // the slot has a new task
     top_time[i] = t;
@@ -123,7 +123,7 @@ U0 TopSample()
   if (total < 1) total = 1;
   if (elapsed > 0 && total / elapsed > 0) top_ms = total / elapsed;
   top_last = Ticks;
-  for (i = 0; i <= 16; i++) top_share[i] = d[i] * 1000 / total;
+  for (i = 0; i <= 32; i++) top_share[i] = d[i] * 1000 / total;
 }
 
 U0 TopMeter(I64 share, I64 colour)
@@ -151,9 +151,9 @@ U0 TopState(I64 i)
 
 U0 TopShow()
 {
-  I64 i, row = 5, n = 0, total = MemTotal >> 20, used, secs, busy = 1000 - top_share[16];
+  I64 i, row = 5, n = 0, total = MemTotal >> 20, used, secs, busy = 1000 - top_share[32];
   used = total - (MemFree >> 20);
-  for (i = 0; i < 16; i++) if (TaskName(i)) n++;
+  for (i = 0; i < 32; i++) if (TaskName(i)) n++;
   if (!TaskName(top_sel)) top_sel = TaskSelf;
   secs = Ticks / 1000;
   Cls;
@@ -178,7 +178,7 @@ U0 TopShow()
   GotoXY(23, 4); "TIME";
   GotoXY(31, 4); "TASK";
 
-  for (i = 0; i < 16; i++) {
+  for (i = 0; i < 32; i++) {
     if (!TaskName(i)) continue;
     if (i == top_sel) Color(0, 11); else Color(7, 0);
     GotoXY(0, row);
@@ -200,7 +200,7 @@ U0 TopShow()
 U0 TopMove(I64 step)
 {
   I64 i = top_sel + step;
-  while (i >= 0 && i < 16) {
+  while (i >= 0 && i < 32) {
     if (TaskName(i)) { top_sel = i; return; }
     i += step;
   }
@@ -210,7 +210,7 @@ U0 Top()
 {
   I64 i, k, next = 0;
   Program("Top");
-  for (i = 0; i <= 16; i++) top_time[i] = 0;
+  for (i = 0; i <= 32; i++) top_time[i] = 0;
   top_last = 0;
   top_sel = TaskSelf;
   while (1) {

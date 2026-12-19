@@ -6,6 +6,7 @@ SECTIONS
 
     .text   : { *(.text.entry) *(.text .text.*) }
     .rodata : { *(.rodata .rodata.*) }
+    __rodata_end = .;
     .data   : { *(.data .data.*) }
 
     __bss_start = .;
