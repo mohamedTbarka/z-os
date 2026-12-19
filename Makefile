@@ -40,7 +40,7 @@ $(BUILD)/stage2.bin: boot/stage2.asm | $(BUILD)
 SYS := sys/zellige.zc sys/sky.zc sys/mosque.zc sys/riad.zc sys/talisman.zc sys/lila.zc sys/knots.zc sys/salt.zc sys/jadwal.zc sys/hjab.zc sys/jelbana.zc sys/help.zc sys/boot.zc
 
 $(BUILD)/sys.zc: $(SYS) | $(BUILD)
-	cat $(SYS) > $@
+	for f in $(SYS); do echo "//: $$(basename $$f)"; cat $$f; done > $@
 
 $(BUILD)/entry.o: kernel/entry.asm $(BUILD)/sys.zc | $(BUILD)
 	nasm -f elf64 -o $@ $<

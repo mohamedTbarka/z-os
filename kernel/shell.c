@@ -135,6 +135,35 @@ static i64 b_drawit(void *fn)
 
 static i64 b_spawn(const char *src) { shell_open(src); return 0; }
 static i64 b_program(const char *name) { cur->prog = name; return 0; }
+
+/* The text grid of the window, written directly: nothing goes to the serial
+ * port, so a whole screen can be redrawn at every key. attr is fg | bg << 4. */
+static i64 b_cell(i64 col, i64 row, i64 ch, i64 attr)
+{
+    Task *t = wm_target();
+    if (!t->cols || col < 0 || row < 0 || col >= t->cols || row >= t->rows)
+        return 0;
+    CELLS(t, row)[col] = (u8)ch | (attr & 15) << 8 | (attr >> 4 & 15) << 12;
+    wm_dirty = 1;
+    return 0;
+}
+static i64 b_cols(void) { return wm_target()->cols; }
+static i64 b_rows(void) { return wm_target()->rows; }
+static i64 b_cursor(i64 col, i64 row)
+{
+    if (col < 0) {
+        con_cursor(0);
+    } else {
+        con_goto(col, row);
+        con_cursor(1);
+    }
+    return 0;
+}
+
+/* Compile and run a text from a program: 0, or -1 and ErrMsg says why. */
+static i64 b_eval(const char *src) { return zc_eval(src); }
+static i64 b_errmsg(void) { return (i64)zc_error(); }
+static i64 b_source(void) { return (i64)boot_zc; }
 static i64 b_term(void) { shell_open(""); return 0; }
 static i64 b_exit(void) { if (!wm_drawing) task_exit(); return 0; }
 
@@ -262,6 +291,9 @@ static const struct {
     {"Key", b_key, 1},            {"TexNew", b_texnew, 2},      {"TexFree", b_texfree, 1},
     {"TexInto", b_texinto, 1},    {"Shade", b_shade, 1},        {"Strip", b_strip, 6},
     {"Floor", b_floor, 3},        {"Program", b_program, 1},
+    {"Cell", b_cell, 4},          {"Cols", b_cols, 0},          {"Rows", b_rows, 0},
+    {"Cursor", b_cursor, 2},      {"Eval", b_eval, 1},          {"ErrMsg", b_errmsg, 0},
+    {"Source", b_source, 0},
 };
 
 /* ---- line input ---- */
