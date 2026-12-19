@@ -1,0 +1,197 @@
+// Mosque: walk through a prayer hall in three dimensions. Rows of striped
+// horseshoe arches stand on columns, as in the great mosque of Cordoba; the
+// far wall holds the mihrab, the niche that shows the direction of Mecca.
+// For every column of the window one ray is sent across a grid of cells: an
+// arcade lets it through and is painted over what lies behind, a wall stops it.
+// Lengths are in 1/65536 of a cell, angles in hundredths of a degree.
+I64 mos_map[1024];                      // 32 x 32: 0 floor, 1 wall, 2 arcade, 3 mihrab, 5 window
+I64 mos_x = 0, mos_y = 0, mos_a = 0;    // where the walker stands and looks
+I64 mos_step = 4, mos_last = 0;         // width of a column, adjusted to the machine
+I64 mos_h = 0, mos_scale = 0;           // of the window being drawn
+I64 mos_vo[33], mos_vi[33];             // outer and inner curve of an arch, by distance from its axis
+
+U0 MosInit()
+{
+  I64 x, y, i;
+  for (i = 0; i < 1024; i++) mos_map[i] = 1;
+  for (y = 1; y < 27; y++)
+    for (x = 1; x < 20; x++) {
+      mos_map[y * 32 + x] = 0;
+      if (y % 3 == 0 && y < 24) mos_map[y * 32 + x] = 2;
+    }
+  for (y = 2; y < 26; y += 3) {
+    mos_map[y * 32] = 5;
+    mos_map[y * 32 + 20] = 5;
+  }
+  mos_map[10] = 3;
+  for (i = 0; i <= 32; i++) {
+    // Faces are half as tall again as they are wide: rows count for two thirds.
+    mos_vo[i] = (34 * 16 - Sqrt((32 * 32 - i * i) * 256)) * 2 / 3;
+    mos_vi[i] = 34 * 16 * 2 / 3;
+    if (i < 24) mos_vi[i] = (34 * 16 - Sqrt((24 * 24 - i * i) * 256)) * 2 / 3;
+  }
+  mos_x = 10 * 65536 + 32768;
+  mos_y = 23 * 65536 + 32768;
+  mos_a = 0;
+  mos_step = 4;
+  mos_last = Ticks;
+}
+
+// A colour, darker with distance.
+I64 MosC(I64 r, I64 g, I64 b, I64 dark) { return RGB(r - dark, g - dark, b - dark); }
+
+// A piece of one column: rows v0 to v1 of a face 64 rows tall (in 1/16 row).
+U0 MosPart(I64 x, I64 top, I64 lh, I64 v0, I64 v1, I64 colour)
+{
+  I64 y0 = top + v0 * lh / 1024, y1 = top + v1 * lh / 1024;
+  Rect(x, y0, mos_step, y1 - y0 + 1, colour);
+}
+
+// One column of an arcade seen at distance dist, u (0 to 63) across the arch.
+U0 MosArch(I64 x, I64 dist, I64 u)
+{
+  I64 lh = mos_scale * 65536 / dist, top = mos_h / 2 - lh / 2, du = u - 32, dark = dist / 400000, stripe;
+  if (du < 0) du = -du;
+  if (dark > 2) dark = 2;
+  MosPart(x, top, lh, 0, mos_vo[du], MosC(5, 4, 3, dark));
+  stripe = ATan2(Sqrt((28 * 28 - du * du) * 65536), (u - 32) * 256) / 1500 % 2;
+  if (du >= 28) stripe = 0;
+  if (stripe) MosPart(x, top, lh, mos_vo[du], mos_vi[du], MosC(5, 5, 4, dark));
+  else MosPart(x, top, lh, mos_vo[du], mos_vi[du], MosC(4, 1, 0, dark));
+  if (du >= 26) {
+    MosPart(x, top, lh, 362, 410, MosC(5, 4, 1, dark));
+    MosPart(x, top, lh, 410, 1024, MosC(4, 3, 3, dark + (du < 29)));
+  }
+}
+
+// One column of a wall.
+U0 MosWall(I64 x, I64 dist, I64 u, I64 kind, I64 side)
+{
+  I64 lh = mos_scale * 65536 / dist, top = mos_h / 2 - lh / 2, du = u - 32, dark = dist / 400000 + side, v;
+  if (du < 0) du = -du;
+  if (dark > 2) dark = 2;
+  MosPart(x, top, lh, 0, 40 * 16, MosC(5, 5, 4, dark));
+  MosPart(x, top, lh, 40 * 16, 42 * 16, MosC(5, 4, 1, dark));
+  if (u / 8 % 2) MosPart(x, top, lh, 42 * 16, 1024, MosC(0, 3, 3, dark));
+  else MosPart(x, top, lh, 42 * 16, 1024, MosC(0, 2, 4, dark));
+  if (kind == 5 && du < 10) {           // a tall window, full of daylight
+    v = 26 * 16 - Sqrt((100 - du * du) * 256);
+    MosPart(x, top, lh, v, 40 * 16, RGB(5, 5, 3));
+    if (du < 1) MosPart(x, top, lh, v, 40 * 16, MosC(3, 2, 1, dark));
+  }
+  if (kind == 3 && du < 24) {           // the mihrab: a gilded arch around a deep niche
+    v = 0;
+    if (du < 20) v = 30 * 16 - Sqrt((400 - du * du) * 256);
+    MosPart(x, top, lh, 4 * 16, 1024, MosC(5, 4, 1, dark));
+    if (du < 20) {
+      MosPart(x, top, lh, 6 * 16, v, MosC(0, 1, 4, dark));
+      if (du % 6 < 2) MosPart(x, top, lh, 6 * 16, v, MosC(5, 5, 4, dark));
+      MosPart(x, top, lh, v + 32, 1024, RGB(0, 0, 1));
+      MosPart(x, top, lh, v + 32 + du * 8, 1024, RGB(0, 1, 2));
+    }
+  }
+}
+
+U0 MosDraw(I64 w, I64 h)
+{
+  I64 x, i, t0 = Ticks, dt = Ticks - mos_last, move, nx, ny;
+  I64 dx = Sin(mos_a), dy = -Cos(mos_a), plx = Cos(mos_a) * 2 / 3, ply = Sin(mos_a) * 2 / 3;
+  I64 cam, rx, ry, mx, my, ddx, ddy, sdx, sdy, sx, sy, side, cell, dist, hit, n, u, mid;
+  I64 od[10], ou[10];
+
+  mos_h = h;
+  mos_scale = w * 9 / 10;
+
+  // Walk: the arrow keys, as long as they are held.
+  mos_last = Ticks;
+  if (dt > 100) dt = 100;
+  if (Key(75)) mos_a = (mos_a + 36000 - dt * 9) % 36000;
+  if (Key(77)) mos_a = (mos_a + dt * 9) % 36000;
+  move = 0;
+  if (Key(72)) move = dt * 180;
+  if (Key(80)) move = -dt * 120;
+  if (move) {
+    nx = mos_x + dx * move / 65536;
+    ny = mos_y + dy * move / 65536;
+    cell = mos_map[mos_y / 65536 * 32 + (nx + dx / 4) / 65536];
+    if (cell == 0 || cell == 2) mos_x = nx;
+    cell = mos_map[(ny + dy / 4) / 65536 * 32 + mos_x / 65536];
+    if (cell == 0 || cell == 2) mos_y = ny;
+  }
+
+  // The wooden ceiling and the carpet, lighter where they are near.
+  for (i = 0; i < 4; i++) {
+    Rect(0, i * h / 8, w, h / 8 + 1, RGB(3, 2 - i / 2, 1));
+    Rect(0, h / 2 + i * h / 8, w, h / 8 + 1, RGB(2 + i * 2 / 3, i / 3, i / 3));
+  }
+
+  for (x = 0; x < w; x += mos_step) {
+    cam = 2 * x * 65536 / w - 65536;
+    rx = dx + plx * cam / 65536;
+    ry = dy + ply * cam / 65536;
+    if (rx == 0) rx = 1;
+    if (ry == 0) ry = 1;
+    mx = mos_x / 65536;
+    my = mos_y / 65536;
+    ddx = 4294967296 / rx;
+    ddy = 4294967296 / ry;
+    if (ddx < 0) ddx = -ddx;
+    if (ddy < 0) ddy = -ddy;
+    if (rx < 0) { sx = -1; sdx = (mos_x - mx * 65536) * ddx / 65536; }
+    else { sx = 1; sdx = ((mx + 1) * 65536 - mos_x) * ddx / 65536; }
+    if (ry < 0) { sy = -1; sdy = (mos_y - my * 65536) * ddy / 65536; }
+    else { sy = 1; sdy = ((my + 1) * 65536 - mos_y) * ddy / 65536; }
+
+    n = 0;
+    hit = 0;
+    // An arcade stands on the middle line of its cells: the walker may be in one.
+    if (mos_map[my * 32 + mx] == 2) {
+      mid = (my * 65536 + 32768 - mos_y) * 65536 / ry;
+      if (mid > 2000 && mid < sdx) { od[0] = mid; ou[0] = (mos_x + mid * rx / 65536) % 65536 * 64 / 65536; n = 1; }
+    }
+    while (!hit) {
+      if (sdx < sdy) { dist = sdx; sdx += ddx; mx += sx; side = 0; }
+      else { dist = sdy; sdy += ddy; my += sy; side = 1; }
+      cell = mos_map[my * 32 + mx];
+      if (cell == 2) {
+        if (side == 1) mid = dist + ddy / 2;
+        else mid = (my * 65536 + 32768 - mos_y) * 65536 / ry;
+        if (mid > dist && mid < sdx && mid < sdy && n < 10) {
+          od[n] = mid;
+          ou[n] = (mos_x + mid * rx / 65536) % 65536 * 64 / 65536;
+          n++;
+        }
+      } else if (cell) {
+        hit = 1;
+      }
+    }
+    if (dist < 2000) dist = 2000;
+    if (side == 1) u = (mos_x + dist * rx / 65536) % 65536 * 64 / 65536;
+    else u = (mos_y + dist * ry / 65536) % 65536 * 64 / 65536;
+    MosWall(x, dist, u, cell, side);
+    for (i = n - 1; i >= 0; i--) MosArch(x, od[i], ou[i]);
+  }
+
+  // Too slow: wider columns. Time to spare: finer ones.
+  dt = Ticks - t0;
+  if (dt > 40 && mos_step < 8) mos_step = mos_step * 2;
+  if (dt < 12 && mos_step > 1) mos_step = mos_step / 2;
+
+  if (mos_y < 4 * 65536) Text(8, 6, "The mihrab shows the direction of Mecca.", RGB(5, 5, 4));
+  Text(8, h - 10, "Up/Down: walk   Left/Right: turn   q: leave", RGB(4, 4, 4));
+}
+
+U0 Mosque()
+{
+  I64 k;
+  Program("Mosque");
+  MosInit;
+  Cls;
+  DrawIt(&MosDraw);
+  while (1) {
+    k = GetChar;
+    if (k == 'q' || k == 27) break;
+  }
+  DrawIt(0);
+}
+

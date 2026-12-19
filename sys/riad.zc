@@ -1,0 +1,442 @@
+// Riad: a night walk in the courtyard of a Moroccan house. Everything on the
+// walls is made here before the walk begins: the zellige is laid by the same
+// construction as in Zellige, the plaster is carved with it, and the arches
+// are cut out of their panels. Then one ray per column of the window finds
+// the walls, the floor is laid in perspective, and the fountain, the orange
+// trees and the lanterns are stood in their places, far ones first.
+// Lengths are in 1/65536 of a floor square, angles in hundredths of a degree.
+I64 rd_map[256];                // 16 x 16: 0 floor, 1 wall, 2 and 6 arcades, 4 door, 7 pier
+I64 rd_x = 0, rd_y = 0, rd_a = 0, rd_step = 4, rd_last = 0, rd_t = 0, rd_h = 0, rd_scale = 0;
+I64 rd_wall = 0, rd_arch = 0, rd_door = 0, rd_floor = 0, rd_fount = 0, rd_tree = 0, rd_lamp = 0;
+I64 rd_od[2048], rd_ou[2048], rd_n[512], rd_zb[512];        // arches met by each column; its wall
+I64 rd_sx[9], rd_sy[9], rd_st[9], rd_sd[9], rd_order[9];    // what stands in the courtyard
+I64 rd_p[8];
+I64 rd_tune[34], rd_note = -1, rd_music = 1, rd_start = 0;
+rd_tune[0] = 294; rd_tune[1] = 370; rd_tune[2] = 392; rd_tune[3] = 440;
+rd_tune[4] = 466; rd_tune[5] = 440; rd_tune[6] = 392; rd_tune[7] = 370;
+rd_tune[8] = 392; rd_tune[9] = 370; rd_tune[10] = 311; rd_tune[11] = 294;
+rd_tune[12] = 0; rd_tune[13] = 294; rd_tune[14] = 311; rd_tune[15] = 370;
+rd_tune[16] = 392; rd_tune[17] = 440; rd_tune[18] = 466; rd_tune[19] = 523;
+rd_tune[20] = 587; rd_tune[21] = 523; rd_tune[22] = 466; rd_tune[23] = 440;
+rd_tune[24] = 466; rd_tune[25] = 440; rd_tune[26] = 392; rd_tune[27] = 370;
+rd_tune[28] = 311; rd_tune[29] = 370; rd_tune[30] = 311; rd_tune[31] = 294;
+rd_tune[32] = 0; rd_tune[33] = 0;
+
+// Cover cols x rows squares of side L, from (x0, y0), with star tiles on
+// octagons and squares. pass 2 glazes them, pass 1 only draws the lines, as
+// carving.
+U0 RdTiles(I64 x0, I64 y0, I64 cols, I64 rows, I64 L, I64 pass)
+{
+  I64 i, j, k;
+  zel_count = 0;
+  zel_rings = 0;
+  for (j = 0; j <= rows; j++)
+    for (i = 0; i <= cols; i++) {
+      ZelAdd((x0 + i * L) * 256, (y0 + j * L) * 256, 8, L * 128, 0, (i + j) % 2);
+      ZelAdd((x0 + i * L) * 256 + L * 128, (y0 + j * L) * 256 + L * 128, 4, L * 256 * 27146 / 65536 / 2, 4500, 2);
+    }
+  for (k = 0; k < zel_count; k++) ZelDraw(k, pass);
+}
+
+// Plaster, carved with a fine lattice of stars.
+U0 RdPlaster(I64 x, I64 y, I64 w, I64 h)
+{
+  Rect(x, y, w, h, RGB(5, 5, 4));
+  zel_theta = 6750;
+  zel_ink = RGB(4, 4, 3);
+  RdTiles(x, y, w / 16, h / 16, 16, 1);
+}
+
+// The cedar beam that runs along the top of the tiles.
+U0 RdFrieze(I64 y)
+{
+  I64 i;
+  Rect(0, y, 128, 24, RGB(2, 1, 0));
+  for (i = 0; i < 8; i++) {
+    Line(i * 16, y + 19, i * 16 + 8, y + 5, RGB(5, 4, 1));
+    Line(i * 16 + 8, y + 5, i * 16 + 16, y + 19, RGB(5, 4, 1));
+    Rect(i * 16 + 7, y + 11, 3, 3, RGB(4, 1, 0));
+  }
+  Rect(0, y, 128, 2, RGB(5, 4, 1));
+  Rect(0, y + 22, 128, 2, RGB(5, 4, 1));
+  for (i = 0; i < 16; i++) Rect(i * 8, y + 24, 8, 4, 15 * (i % 2));
+}
+
+U0 RdFes()
+{
+  zel_theta = 6750;
+  zel_kite = RGB(5, 5, 4);
+  zel_ink = RGB(1, 1, 1);
+  zel_star[0] = RGB(0, 1, 4);
+  zel_star[1] = RGB(0, 3, 3);
+  zel_star[2] = RGB(5, 3, 0);
+}
+
+U0 RdMake()
+{
+  I64 i, j, gold = RGB(5, 4, 1), green = RGB(0, 2, 1), cedar = RGB(3, 1, 0);
+
+  // A wall: carved plaster, the cedar beam, and tiles to shoulder height.
+  rd_wall = TexNew(128, 192);
+  TexInto(rd_wall);
+  RdFes;
+  RdTiles(0, 104, 4, 3, 32, 2);
+  RdPlaster(0, 0, 128, 80);
+  RdFrieze(76);
+  Rect(0, 184, 128, 8, green);
+
+  // An arcade: the same plaster, pierced by an arch of nine lobes.
+  rd_arch = TexNew(128, 192);
+  TexInto(rd_arch);
+  RdPlaster(0, 0, 128, 192);
+  Rect(0, 0, 128, 8, RGB(2, 1, 0));
+  Rect(0, 8, 128, 2, gold);
+  Circle(64, 82, 60, gold);
+  Circle(64, 82, 57, green);
+  Circle(64, 82, 46, 255);
+  for (i = 0; i <= 8; i++) Circle(64 + 46 * Cos(i * 2250) / 65536, 82 - 46 * Sin(i * 2250) / 65536, 8, 255);
+  Rect(24, 82, 80, 110, 255);
+  for (i = 0; i < 2; i++) {
+    Rect(7 + i * 104, 94, 10, 90, RGB(5, 5, 5));
+    Rect(8 + i * 104, 94, 2, 90, RGB(4, 4, 4));
+    Rect(4 + i * 104, 86, 16, 8, gold);
+    Rect(0 + i * 104, 184, 24, 8, green);
+  }
+
+  // A door of cedar, studded with brass.
+  rd_door = TexNew(128, 192);
+  TexInto(rd_door);
+  RdPlaster(0, 0, 128, 192);
+  RdFrieze(0);
+  Circle(64, 86, 48, gold);
+  Rect(16, 86, 96, 106, gold);
+  Circle(64, 86, 44, cedar);
+  Rect(20, 86, 88, 106, cedar);
+  for (j = 0; j < 12; j++)
+    for (i = 0; i < 7; i++)
+      if ((i - 3) * (i - 3) * 144 + (j - 3) * (j - 3) * 144 < 44 * 44 || j > 3) Circle(28 + i * 12, 50 + j * 12, 1, gold);
+  Rect(63, 42, 2, 150, RGB(1, 0, 0));
+  Circle(52, 128, 4, gold);
+  Circle(76, 128, 4, gold);
+  Rect(0, 184, 128, 8, green);
+
+  // The floor: one white and green star, repeated.
+  rd_floor = TexNew(64, 64);
+  TexInto(rd_floor);
+  zel_theta = 6750;
+  zel_kite = RGB(5, 5, 5);
+  zel_ink = RGB(1, 1, 1);
+  zel_star[0] = RGB(0, 3, 1);
+  zel_star[1] = RGB(0, 3, 1);
+  zel_star[2] = RGB(0, 1, 3);
+  RdTiles(0, 0, 1, 1, 64, 2);
+
+  // The fountain: a tiled basin, a marble stem and its bowl.
+  rd_fount = TexNew(128, 96);
+  TexInto(rd_fount);
+  Rect(12, 62, 104, 30, RGB(0, 2, 4));
+  for (i = 0; i < 13; i++) {
+    Pen(RGB(5, 5, 4));
+    Tri(12 + i * 8, 77, 16 + i * 8, 66, 20 + i * 8, 77);
+    Pen(gold);
+    Tri(12 + i * 8, 77, 16 + i * 8, 88, 20 + i * 8, 77);
+  }
+  Rect(8, 56, 112, 7, RGB(5, 5, 5));
+  Rect(14, 58, 100, 3, RGB(2, 4, 5));
+  Rect(58, 26, 12, 32, RGB(5, 5, 5));
+  Rect(60, 26, 3, 32, RGB(4, 4, 4));
+  Pen(RGB(5, 5, 5));
+  Tri(38, 22, 90, 22, 64, 36);
+  Rect(36, 18, 56, 5, RGB(5, 5, 5));
+  Rect(40, 19, 48, 2, RGB(2, 4, 5));
+
+  // An orange tree in a tiled planter.
+  rd_tree = TexNew(96, 144);
+  TexInto(rd_tree);
+  Rect(44, 84, 8, 50, RGB(2, 1, 0));
+  Circle(48, 50, 36, RGB(0, 1, 0));
+  Circle(38, 42, 24, RGB(0, 2, 0));
+  Circle(60, 56, 22, RGB(0, 2, 0));
+  Circle(50, 34, 16, RGB(1, 3, 0));
+  for (i = 0; i < 14; i++) Circle(22 + i * 37 % 52, 24 + i * 23 % 52, 3, RGB(5, 3, 0));
+  Rect(32, 126, 32, 18, RGB(4, 2, 1));
+  for (i = 0; i < 4; i++) Rect(34 + i * 8, 130, 4, 4, RGB(0, 2, 4));
+  Rect(30, 124, 36, 3, RGB(5, 5, 4));
+
+  // A brass lantern with coloured glass.
+  rd_lamp = TexNew(48, 96);
+  TexInto(rd_lamp);
+  Rect(23, 0, 2, 34, RGB(3, 2, 0));
+  Pen(gold);
+  Tri(12, 44, 36, 44, 24, 30);
+  Rect(11, 44, 26, 32, gold);
+  Tri(12, 76, 36, 76, 24, 90);
+  for (i = 0; i < 3; i++) {
+    Rect(14 + i * 7, 48, 5, 24, RGB(5, 5, 2));
+    Rect(14 + i * 7, 56, 5, 3, RGB(5, 1, 0));
+    Rect(14 + i * 7, 64, 5, 3, RGB(0, 3, 5));
+  }
+  TexInto(0);
+}
+
+U0 RdStand(I64 i, I64 x, I64 y, I64 what)
+{
+  rd_sx[i] = x * 65536 / 2;
+  rd_sy[i] = y * 65536 / 2;
+  rd_st[i] = what;
+}
+
+U0 RdInit()
+{
+  I64 i;
+  for (i = 0; i < 256; i++) {
+    rd_map[i] = 0;
+    if (i % 16 == 0 || i % 16 == 15 || i / 16 == 0 || i / 16 == 15) rd_map[i] = 1;
+  }
+  for (i = 3; i <= 12; i++) {
+    rd_map[3 * 16 + i] = 2;
+    rd_map[12 * 16 + i] = 2;
+    rd_map[i * 16 + 3] = 6;
+    rd_map[i * 16 + 12] = 6;
+  }
+  rd_map[3 * 16 + 3] = 7; rd_map[3 * 16 + 12] = 7; rd_map[12 * 16 + 3] = 7; rd_map[12 * 16 + 12] = 7;
+  rd_map[7] = 4; rd_map[15 * 16 + 7] = 4; rd_map[7 * 16] = 4; rd_map[7 * 16 + 15] = 4;
+
+  // Places are given in half squares. 0: the fountain, 1: a tree, 2: a lantern.
+  RdStand(0, 16, 16, 0);
+  RdStand(1, 11, 11, 1); RdStand(2, 21, 11, 1); RdStand(3, 11, 21, 1); RdStand(4, 21, 21, 1);
+  RdStand(5, 15, 7, 2); RdStand(6, 15, 25, 2); RdStand(7, 7, 15, 2); RdStand(8, 25, 15, 2);
+
+  rd_x = 7 * 65536 + 32768;
+  rd_y = 14 * 65536;
+  rd_a = 0;
+  rd_step = 4;
+  rd_last = Ticks;
+  rd_start = Ticks;
+  rd_note = -1;
+}
+
+// May the walker stand at (x, y)?
+I64 RdFree(I64 x, I64 y)
+{
+  I64 i, dx, dy, cell = rd_map[y / 65536 * 16 + x / 65536];
+  if (cell == 1 || cell == 4 || cell == 7) return 0;
+  for (i = 0; i < 5; i++) {
+    dx = (x - rd_sx[i]) / 256;
+    dy = (y - rd_sy[i]) / 256;
+    if (i == 0 && dx * dx + dy * dy < 220 * 220) return 0;
+    if (i > 0 && dx * dx + dy * dy < 90 * 90) return 0;
+  }
+  return 1;
+}
+
+// One column of an arch at this distance.
+U0 RdArch(I64 x, I64 dist, I64 u)
+{
+  I64 lh = rd_scale * 65536 / dist;
+  Shade(dist / 300000);
+  Strip(rd_arch, u, x, rd_h / 2 - lh / 2, lh, rd_step);
+}
+
+// Paint the arches not yet painted that are farther than this.
+U0 RdFlush(I64 w, I64 limit)
+{
+  I64 ci, x = 0, k;
+  for (ci = 0; x < w; ci++) {
+    k = rd_n[ci] - 1;
+    while (k >= 0 && rd_od[ci * 4 + k] > limit) {
+      RdArch(x, rd_od[ci * 4 + k], rd_ou[ci * 4 + k]);
+      k--;
+    }
+    rd_n[ci] = k + 1;
+    x += rd_step;
+  }
+}
+
+U0 RdDraw(I64 w, I64 h)
+{
+  I64 x, i, j, k, ci, t0 = Ticks, dt = Ticks - rd_last, move, nx, ny;
+  I64 dx = Sin(rd_a), dy = -Cos(rd_a), plx = Cos(rd_a) * 2 / 3, ply = Sin(rd_a) * 2 / 3;
+  I64 cam, rx, ry, mx, my, ddx, ddy, sdx, sdy, sx, sy, side, cell, dist, hit, n, u, mid, lh, tex;
+  I64 det, relx, rely, tx, ty, px, sw, sh, top, x0, tw, th;
+
+  rd_h = h;
+  rd_scale = w * 9 / 8;
+  rd_t++;
+  if (w / rd_step > 500) rd_step = 4;
+
+  // Walk.
+  rd_last = Ticks;
+  if (dt > 100) dt = 100;
+  if (Key(75)) rd_a = (rd_a + 36000 - dt * 9) % 36000;
+  if (Key(77)) rd_a = (rd_a + dt * 9) % 36000;
+  move = 0;
+  if (Key(72)) move = dt * 170;
+  if (Key(80)) move = -dt * 110;
+  if (move) {
+    nx = rd_x + dx * move / 65536;
+    ny = rd_y + dy * move / 65536;
+    if (RdFree(nx + dx / 4, rd_y)) rd_x = nx;
+    if (RdFree(rd_x, ny + dy / 4)) rd_y = ny;
+  }
+
+  // The tune, a note at a time.
+  i = -1;
+  if (rd_music) i = (Ticks - rd_start) / 260 % 34;
+  if (i != rd_note) {
+    rd_note = i;
+    if (i < 0) Snd(0); else Snd(rd_tune[i]);
+  }
+
+  // The night sky turns with the walker; then the floor.
+  for (i = 0; i < 4; i++) Rect(0, i * h / 8, w, h / 8 + 1, RGB(0, i / 2, 1 + i * 2 / 3));
+  for (i = 0; i < 60; i++) {
+    x = (i * 197 + 36000 - rd_a) * w / 9000 % (w * 4);
+    if (x < w && (rd_t / 8 + i) % 11) Plot(x, i * 53 % (h / 2), RGB(3 + i % 3, 3 + i % 3, 5));
+  }
+  x = (40500 - rd_a) % 36000 * w / 9000;
+  if (x < w + 40) {
+    Circle(x - 20, h / 7, 13, RGB(5, 5, 3));
+    Circle(x - 14, h / 7 - 3, 11, RGB(0, 0, 1));
+  }
+  rd_p[0] = rd_x; rd_p[1] = rd_y; rd_p[2] = dx; rd_p[3] = dy;
+  rd_p[4] = plx; rd_p[5] = ply; rd_p[6] = rd_scale; rd_p[7] = 2;
+  Floor(rd_floor, rd_p, h / 2);
+
+  // The walls, and the arches each ray goes through on its way.
+  ci = 0;
+  for (x = 0; x < w; x += rd_step) {
+    cam = 2 * x * 65536 / w - 65536;
+    rx = dx + plx * cam / 65536;
+    ry = dy + ply * cam / 65536;
+    if (rx == 0) rx = 1;
+    if (ry == 0) ry = 1;
+    mx = rd_x / 65536;
+    my = rd_y / 65536;
+    ddx = 4294967296 / rx;
+    ddy = 4294967296 / ry;
+    if (ddx < 0) ddx = -ddx;
+    if (ddy < 0) ddy = -ddy;
+    if (rx < 0) { sx = -1; sdx = (rd_x - mx * 65536) * ddx / 65536; }
+    else { sx = 1; sdx = ((mx + 1) * 65536 - rd_x) * ddx / 65536; }
+    if (ry < 0) { sy = -1; sdy = (rd_y - my * 65536) * ddy / 65536; }
+    else { sy = 1; sdy = ((my + 1) * 65536 - rd_y) * ddy / 65536; }
+
+    n = 0;
+    hit = 0;
+    dist = 0;
+    cell = rd_map[my * 16 + mx];
+    while (!hit) {
+      // An arcade stands on the middle line of its squares.
+      if (cell == 2 || cell == 6) {
+        if (cell == 2) mid = (my * 65536 + 32768 - rd_y) * 65536 / ry;
+        else mid = (mx * 65536 + 32768 - rd_x) * 65536 / rx;
+        if (mid > dist && mid > 3000 && mid < sdx && mid < sdy && n < 4) {
+          rd_od[ci * 4 + n] = mid;
+          if (cell == 2) u = (rd_x + mid * rx / 65536) % 65536;
+          else u = (rd_y + mid * ry / 65536) % 65536;
+          rd_ou[ci * 4 + n] = u * 128 / 65536;
+          n++;
+        }
+      } else if (cell) {
+        hit = 1;
+      }
+      if (!hit) {
+        if (sdx < sdy) { dist = sdx; sdx += ddx; mx += sx; side = 0; }
+        else { dist = sdy; sdy += ddy; my += sy; side = 1; }
+        cell = rd_map[my * 16 + mx];
+      }
+    }
+    if (dist < 3000) dist = 3000;
+    if (side == 1) u = (rd_x + dist * rx / 65536) % 65536 * 128 / 65536;
+    else u = (rd_y + dist * ry / 65536) % 65536 * 128 / 65536;
+    lh = rd_scale * 65536 / dist;
+    tex = rd_wall;
+    if (cell == 4 && u > 0) tex = rd_door;
+    Shade(dist / 300000 + side);
+    Strip(tex, u, x, h / 2 - lh / 2, lh, rd_step);
+    rd_n[ci] = n;
+    rd_zb[ci] = dist;
+    ci++;
+  }
+
+  // What stands in the courtyard, the farthest first, each one after the
+  // arches behind it and before those in front.
+  det = (plx * dy - dx * ply) / 65536;
+  for (i = 0; i < 9; i++) {
+    relx = rd_sx[i] - rd_x;
+    rely = rd_sy[i] - rd_y;
+    rd_sd[i] = (plx * rely - ply * relx) / 65536 * 65536 / det;
+    rd_order[i] = i;
+  }
+  for (i = 0; i < 9; i++)
+    for (j = i + 1; j < 9; j++)
+      if (rd_sd[rd_order[j]] > rd_sd[rd_order[i]]) { k = rd_order[i]; rd_order[i] = rd_order[j]; rd_order[j] = k; }
+
+  for (j = 0; j < 9; j++) {
+    i = rd_order[j];
+    ty = rd_sd[i];
+    if (ty < 20000) continue;
+    RdFlush(w, ty);
+    relx = rd_sx[i] - rd_x;
+    rely = rd_sy[i] - rd_y;
+    tx = (dy * relx - dx * rely) / 65536 * 65536 / det;
+    px = w / 2 + w / 2 * tx / ty;
+    lh = rd_scale * 65536 / ty;
+    if (rd_st[i] == 0) { tex = rd_fount; tw = 128; th = 96; sh = lh * 48 / 100; top = h / 2 + lh / 2 - sh; }
+    if (rd_st[i] == 1) { tex = rd_tree; tw = 96; th = 144; sh = lh * 85 / 100; top = h / 2 + lh / 2 - sh; }
+    if (rd_st[i] == 2) { tex = rd_lamp; tw = 48; th = 96; sh = lh * 34 / 100; top = h / 2 - lh / 2 + lh * 30 / 100; }
+    sw = sh * tw / th;
+    if (sw < 1 || px + sw < 0 || px - sw > w) continue;
+    x0 = px - sw / 2;
+    Shade(ty / 400000);
+    if (rd_st[i] == 2) Shade((rd_t / 3 + i) % 7 == 0);
+    for (x = (x0 + rd_step - 1) / rd_step * rd_step; x < x0 + sw; x += rd_step) {
+      if (x < 0 || x >= w) continue;
+      if (ty < rd_zb[x / rd_step]) Strip(tex, (x - x0) * tw / sw, x, top, sh, rd_step);
+    }
+    // Water leaps from the bowl and falls back into the basin.
+    if (rd_st[i] == 0 && px >= 0 && px < w && ty < rd_zb[px / rd_step]) {
+      for (k = 0; k < 16; k++) {
+        n = (rd_t * 4 + k * 12) % 96;
+        u = sw * 30 / 100 * n / 96;
+        if (k % 2) u = -u;
+        mid = top + sh * 20 / 100 - sh * 30 / 100 * n * (96 - n) / 2304 + sh * 42 / 100 * n / 96;
+        Rect(px + u, mid, 1 + sh / 50, 1 + sh / 50, RGB(3, 5, 5));
+      }
+    }
+  }
+  RdFlush(w, -1);
+
+  // Too slow: wider columns. Time to spare: finer ones.
+  dt = Ticks - t0;
+  if (dt > 45 && rd_step < 8) rd_step = rd_step * 2;
+  if (dt < 12 && rd_step > 1 && w / (rd_step / 2) <= 500) rd_step = rd_step / 2;
+
+  if (rd_t < 300) {
+    Rect(0, h - 13, w, 13, RGB(0, 0, 1));
+    Text(8, h - 10, "Up/Down: walk  Left/Right: turn  m: music  q: leave", RGB(5, 5, 4));
+  }
+}
+
+U0 Riad()
+{
+  I64 k;
+  Program("Riad");
+  Cls;
+  Color(14, 0);
+  "\n  Laying the zellige, carving the plaster...\n";
+  Color(7, 0);
+  if (!rd_wall) RdMake;
+  RdInit;
+  Cls;
+  DrawIt(&RdDraw);
+  while (1) {
+    k = GetChar;
+    if (k == 'q' || k == 27) break;
+    if (k == 'm') rd_music = !rd_music;
+  }
+  DrawIt(0);
+  Snd(0);
+}
+

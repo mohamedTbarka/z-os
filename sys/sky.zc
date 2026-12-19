@@ -1,0 +1,321 @@
+// Sky: tonight's moon, the five prayer times and the direction of Mecca,
+// worked out from the date in the machine's clock with whole numbers only, in
+// the spirit of the astronomers who built the first observatories.
+// Angles are in hundredths of a degree, times in seconds after midnight.
+I64 sky_lat[12], sky_lon[12], sky_tz[12], sky_name[12], sky_city = 0;
+sky_name[0] = "Mecca";      sky_lat[0] = 2142;  sky_lon[0] = 3983;   sky_tz[0] = 3;
+sky_name[1] = "Medina";     sky_lat[1] = 2447;  sky_lon[1] = 3961;   sky_tz[1] = 3;
+sky_name[2] = "Al-Quds";    sky_lat[2] = 3178;  sky_lon[2] = 3523;   sky_tz[2] = 2;
+sky_name[3] = "Rabat";      sky_lat[3] = 3402;  sky_lon[3] = -684;   sky_tz[3] = 1;
+sky_name[4] = "Casablanca"; sky_lat[4] = 3357;  sky_lon[4] = -759;   sky_tz[4] = 1;
+sky_name[5] = "Paris";      sky_lat[5] = 4886;  sky_lon[5] = 235;    sky_tz[5] = 1;
+sky_name[6] = "Cordoba";    sky_lat[6] = 3788;  sky_lon[6] = -478;   sky_tz[6] = 1;
+sky_name[7] = "Istanbul";   sky_lat[7] = 4101;  sky_lon[7] = 2898;   sky_tz[7] = 3;
+sky_name[8] = "Cairo";      sky_lat[8] = 3004;  sky_lon[8] = 3124;   sky_tz[8] = 2;
+sky_name[9] = "Dakar";      sky_lat[9] = 1469;  sky_lon[9] = -1745;  sky_tz[9] = 0;
+sky_name[10] = "Jakarta";   sky_lat[10] = -621; sky_lon[10] = 10685; sky_tz[10] = 7;
+sky_name[11] = "Kuala Lumpur"; sky_lat[11] = 314; sky_lon[11] = 10169; sky_tz[11] = 8;
+
+I64 sky_year = 2000, sky_month = 1, sky_day = 1, sky_now = 0, sky_wday = 0;   // from the clock
+I64 sky_hy = 0, sky_hm = 0, sky_hd = 0;         // the date in the Islamic calendar
+I64 sky_age = 0, sky_lit = 0, sky_phase = 0;    // moon: age in 1/100 day, % lit, angle
+I64 sky_at[6], sky_qibla = 0, sky_t = 0;        // the six times; bearing of Mecca
+I64 sky_label[6], sky_mname[12], sky_hname[12], sky_dname[7], sky_buf = 0;
+sky_label[0] = "Fajr"; sky_label[1] = "Sunrise"; sky_label[2] = "Dhuhr";
+sky_label[3] = "Asr"; sky_label[4] = "Maghrib"; sky_label[5] = "Isha";
+sky_mname[0] = "January"; sky_mname[1] = "February"; sky_mname[2] = "March";
+sky_mname[3] = "April"; sky_mname[4] = "May"; sky_mname[5] = "June";
+sky_mname[6] = "July"; sky_mname[7] = "August"; sky_mname[8] = "September";
+sky_mname[9] = "October"; sky_mname[10] = "November"; sky_mname[11] = "December";
+sky_hname[0] = "Muharram"; sky_hname[1] = "Safar"; sky_hname[2] = "Rabi al-Awwal";
+sky_hname[3] = "Rabi al-Thani"; sky_hname[4] = "Jumada al-Ula"; sky_hname[5] = "Jumada al-Akhira";
+sky_hname[6] = "Rajab"; sky_hname[7] = "Shaban"; sky_hname[8] = "Ramadan";
+sky_hname[9] = "Shawwal"; sky_hname[10] = "Dhu al-Qada"; sky_hname[11] = "Dhu al-Hijja";
+sky_dname[0] = "Sunday"; sky_dname[1] = "Monday"; sky_dname[2] = "Tuesday"; sky_dname[3] = "Wednesday";
+sky_dname[4] = "Thursday"; sky_dname[5] = "Friday"; sky_dname[6] = "Saturday";
+
+// One register of the battery-backed clock.
+I64 SkyClock(I64 reg)
+{
+  I64 v;
+  OutB(112, reg);
+  v = InB(113);
+  OutB(112, 11);
+  if (InB(113) & 4) return v;           // already a plain number
+  return v / 16 * 10 + v % 16;
+}
+
+// The seconds from noon to the moment the sun stands at this altitude, or -1
+// if it never does that day.
+I64 SkyArc(I64 alt, I64 lat, I64 dec)
+{
+  I64 den = Cos(lat) * Cos(dec) / 65536, x;
+  if (den == 0) return -1;
+  x = (Sin(alt) - Sin(lat) * Sin(dec) / 65536) * 65536 / den;
+  if (x > 65536 || x < -65536) return -1;
+  return ATan2(Sqrt(65536 * 65536 - x * x), x) * 12 / 5;
+}
+
+U0 SkyCompute()
+{
+  I64 y, m, d, jd, n, l, j, g, s, c, s2, c2, s3, c3, dec, eot, noon, a, t, lat, dl;
+  // Read twice until the clock is not in the middle of changing.
+  while (1) {
+    s = SkyClock(0);
+    sky_now = SkyClock(4) * 3600 + SkyClock(2) * 60 + s;
+    sky_day = SkyClock(7);
+    sky_month = SkyClock(8);
+    sky_year = 2000 + SkyClock(9);
+    if (s == SkyClock(0)) break;
+  }
+  y = sky_year; m = sky_month; d = sky_day;
+  jd = 367 * y - 7 * (y + (m + 9) / 12) / 4 + 275 * m / 9 + d + 1721014;
+  sky_wday = (jd + 1) % 7;
+
+  // The civil Islamic calendar: 30 years of 354 or 355 days.
+  l = jd - 1948440 + 10632;
+  n = (l - 1) / 10631;
+  l = l - 10631 * n + 354;
+  j = (10985 - l) / 5316 * (50 * l / 17719) + l / 5670 * (43 * l / 15238);
+  l = l - (30 - j) / 15 * (17719 * j / 50) - j / 16 * (15238 * j / 43) + 29;
+  sky_hm = 24 * l / 709;
+  sky_hd = l - 709 * sky_hm / 24;
+  sky_hy = 30 * n + j - 30;
+
+  // The moon: minutes since the new moon of 6 January 2000, 18:14 UT, against
+  // a month of 29.530589 days.
+  t = (jd - 2451550) * 1440 + sky_now / 60 - sky_tz[sky_city] * 60 - 720 - 144;
+  t = t * 1000 % 42524048;
+  sky_age = t / 14400;
+  sky_phase = t * 36000 / 42524048;
+  sky_lit = (65536 - Cos(sky_phase)) * 100 / 131072;
+
+  // The sun, from the day of the year (Spencer's series).
+  n = 275 * m / 9 - (m + 9) / 12 * (1 + (y - 4 * (y / 4) + 2) / 3) + d - 30;
+  g = 36000 * (n - 1) / 365 + 49;
+  s = Sin(g); c = Cos(g); s2 = Sin(2 * g); c2 = Cos(2 * g); s3 = Sin(3 * g); c3 = Cos(3 * g);
+  dec = 6918 + (70257 * s - 399912 * c + 907 * s2 - 6758 * c2 + 1480 * s3 - 2697 * c3) / 65536;
+  dec = dec * 57296 / 10000000;
+  eot = 75 + (1868 * c - 32077 * s - 14615 * c2 - 40849 * s2) / 65536;
+  eot = eot * 13751 / 1000000;
+
+  lat = sky_lat[sky_city];
+  noon = 43200 + sky_tz[sky_city] * 3600 - sky_lon[sky_city] * 12 / 5 - eot;
+  for (j = 0; j < 6; j++) sky_at[j] = -1;
+  sky_at[2] = noon;
+  a = SkyArc(-1800, lat, dec);
+  if (a >= 0) sky_at[0] = noon - a;
+  a = SkyArc(-83, lat, dec);
+  if (a >= 0) { sky_at[1] = noon - a; sky_at[4] = noon + a; }
+  a = SkyArc(-1700, lat, dec);
+  if (a >= 0) sky_at[5] = noon + a;
+  // Asr: when a shadow is as long as what casts it, plus its length at noon.
+  t = lat - dec;
+  if (t < 0) t = -t;
+  a = SkyArc(ATan2(65536, 65536 + Sin(t) * 65536 / Cos(t)), lat, dec);
+  if (a >= 0) sky_at[3] = noon + a;
+
+  // The great circle to the Kaaba, clockwise from north.
+  dl = 3983 - sky_lon[sky_city];
+  sky_qibla = ATan2(Sin(dl), Cos(lat) * (Sin(2142) * 65536 / Cos(2142)) / 65536 - Sin(lat) * Cos(dl) / 65536);
+}
+
+// n with this many digits, at x; the next free x comes back.
+I64 SkyNum(I64 x, I64 y, I64 n, I64 digits, I64 colour)
+{
+  I64 i, p = 1;
+  for (i = 1; i < digits; i++) p = p * 10;
+  for (i = 0; i < digits; i++) {
+    sky_buf = '0' + n / p % 10;
+    Text(x, y, &sky_buf, colour);
+    x += 8;
+    p = p / 10;
+  }
+  return x;
+}
+
+// Like SkyNum, with only the digits the number needs.
+I64 SkyInt(I64 x, I64 y, I64 n, I64 colour)
+{
+  I64 digits = 1, p = 10;
+  while (n >= p) { digits++; p = p * 10; }
+  return SkyNum(x, y, n, digits, colour);
+}
+
+I64 SkyText(I64 x, I64 y, U8 *s, I64 colour)
+{
+  Text(x, y, s, colour);
+  return x + StrLen(s) * 8;
+}
+
+I64 SkyHM(I64 x, I64 y, I64 t, I64 colour)
+{
+  if (t < 0) return SkyText(x, y, "--:--", colour);
+  t = (t + 30) % 86400;
+  x = SkyNum(x, y, t / 3600, 2, colour);
+  x = SkyText(x, y, ":", colour);
+  return SkyNum(x, y, t / 60 % 60, 2, colour);
+}
+
+U0 SkyDraw(I64 w, I64 h)
+{
+  I64 i, x, y, r, hw, xt, next = -1, cx, cy, gold = RGB(5, 4, 1), cream = RGB(5, 5, 4), dim = RGB(2, 2, 3);
+  I64 top = 34, t0, t1, bx, by, bw;
+  sky_t++;
+
+  // Night, darker toward the top, and its stars.
+  for (i = 0; i < 6; i++) Rect(0, i * h / 6, w, h / 6 + 1, RGB(0, i / 4, 1 + i / 3));
+  for (i = 0; i < 40; i++)
+    if ((sky_t / 10 + i) % 9) Plot((i * 97 + 13) % w, (i * 53 + 7) % h, RGB(3 + i % 3, 3 + i % 3, 5));
+
+  // Where and when.
+  x = SkyText(8, 6, "< ", dim);
+  x = SkyText(x, 6, sky_name[sky_city], cream);
+  x = SkyText(x, 6, " >", dim);
+  x = SkyText(x + 16, 6, "UTC+", dim);
+  SkyInt(x, 6, sky_tz[sky_city], dim);
+  x = SkyText(8, 18, sky_dname[sky_wday], cream);
+  x = SkyInt(x + 8, 18, sky_day, cream);
+  x = SkyText(x + 8, 18, sky_mname[(sky_month + 11) % 12], cream);
+  x = SkyInt(x + 8, 18, sky_year, cream);
+  x = SkyInt(x + 24, 18, sky_hd, gold);
+  x = SkyText(x + 8, 18, sky_hname[(sky_hm + 11) % 12], gold);
+  x = SkyInt(x + 8, 18, sky_hy, gold);
+  x = SkyNum(w - 72, 6, sky_now / 3600, 2, cream);
+  x = SkyText(x, 6, ":", cream);
+  x = SkyNum(x, 6, sky_now / 60 % 60, 2, cream);
+  x = SkyText(x, 6, ":", cream);
+  SkyNum(x, 6, sky_now % 60, 2, cream);
+
+  // The moon: each row is lit from the edge to the line between day and night.
+  r = (h - top - 70) / 3;
+  if (r > w / 8) r = w / 8;
+  cx = 16 + r;
+  cy = top + 10 + r;
+  for (y = -r; y <= r; y++) {
+    hw = Sqrt(r * r - y * y);
+    Rect(cx - hw, cy + y, 2 * hw + 1, 1, RGB(1, 1, 2));
+    xt = hw * Cos(sky_phase) / 65536;
+    if (sky_phase < 18000) Rect(cx + xt, cy + y, hw - xt + 1, 1, cream);
+    else Rect(cx - hw, cy + y, hw - xt + 1, 1, cream);
+  }
+  x = SkyText(8, cy + r + 8, "Moon day ", dim);
+  x = SkyInt(x, cy + r + 8, sky_age / 100 + 1, cream);
+  x = SkyInt(8, cy + r + 20, sky_lit, cream);
+  SkyText(x, cy + r + 20, "% lit", dim);
+
+  // The prayer times; the next one in gold.
+  for (i = 0; i < 6; i++)
+    if (next < 0 && i != 1 && sky_at[i] > sky_now) next = i;
+  bx = cx + r + 28;
+  for (i = 0; i < 6; i++) {
+    y = top + 10 + i * 14;
+    x = cream;
+    if (i == 1) x = dim;
+    if (i == next) { x = gold; Rect(bx - 4, y - 3, 148, 13, RGB(1, 1, 3)); }
+    SkyText(bx, y, sky_label[i], x);
+    SkyHM(bx + 96, y, sky_at[i], x);
+  }
+  if (next >= 0) {
+    i = (sky_at[next] - sky_now) / 60;
+    y = top + 10 + 6 * 14 + 4;
+    x = SkyText(bx, y, sky_label[next], gold);
+    x = SkyText(x, y, " in ", dim);
+    x = SkyInt(x, y, i / 60, gold);
+    x = SkyText(x, y, "h", dim);
+    SkyNum(x, y, i % 60, 2, gold);
+  }
+
+  // The compass: north is up, the needle points to Mecca.
+  r = (h - top - 70) / 3;
+  if (r > w / 8) r = w / 8;
+  cx = w - 16 - r;
+  cy = top + 10 + r;
+  Circle(cx, cy, r, RGB(1, 2, 3));
+  Circle(cx, cy, r - 2, RGB(0, 0, 1));
+  for (i = 0; i < 12; i++)
+    Line(cx + (r - 2) * Sin(i * 3000) / 65536, cy - (r - 2) * Cos(i * 3000) / 65536,
+         cx + (r - 6) * Sin(i * 3000) / 65536, cy - (r - 6) * Cos(i * 3000) / 65536, dim);
+  Text(cx - 4, cy - r + 8, "N", cream);
+  if (sky_city) {
+    x = cx + (r - 10) * Sin(sky_qibla) / 65536;
+    y = cy - (r - 10) * Cos(sky_qibla) / 65536;
+    Pen(gold);
+    Tri(x, y, cx + 4 * Cos(sky_qibla) / 65536, cy + 4 * Sin(sky_qibla) / 65536,
+        cx - 4 * Cos(sky_qibla) / 65536, cy - 4 * Sin(sky_qibla) / 65536);
+    Rect(x - 3, y - 3, 7, 7, 0);
+    Rect(x - 3, y - 2, 7, 1, gold);
+    x = SkyText(cx - r, cy + r + 8, "Qibla ", dim);
+    x = SkyInt(x, cy + r + 8, sky_qibla / 100, gold);
+    x = SkyText(x, cy + r + 8, ".", gold);
+    x = SkyInt(x, cy + r + 8, sky_qibla / 10 % 10, gold);
+    SkyText(cx - r, cy + r + 20, "deg from N", dim);
+  } else {
+    Rect(cx - 5, cy - 5, 11, 11, 0);
+    Rect(cx - 5, cy - 3, 11, 2, gold);
+    SkyText(cx - r, cy + r + 8, "The Kaaba", gold);
+    SkyText(cx - r, cy + r + 20, "is here", dim);
+  }
+
+  // The day: the sun's arc from sunrise to sunset, and where it is now.
+  by = h - 22;
+  bx = 24;
+  bw = w - 48;
+  Rect(bx, by, bw, 1, dim);
+  t0 = sky_at[1];
+  t1 = sky_at[4];
+  if (t0 >= 0 && t1 > t0) {
+    r = h - top - 70;
+    r = r / 4;
+    if (r > 36) r = 36;
+    for (i = 0; i <= 60; i++) {
+      x = bx + (t0 + (t1 - t0) * i / 60) * bw / 86400;
+      Plot(x, by - r * Sin(i * 300) / 65536, RGB(4, 3, 1));
+    }
+    for (i = 0; i < 6; i++) {
+      if (sky_at[i] < 0) continue;
+      x = bx + sky_at[i] % 86400 * bw / 86400;
+      Rect(x, by - 3, 1, 7, gold);
+    }
+    x = bx + sky_now * bw / 86400;
+    if (sky_now > t0 && sky_now < t1) {
+      y = by - r * Sin((sky_now - t0) * 18000 / (t1 - t0)) / 65536;
+      Circle(x, y, 4, RGB(5, 5, 1));
+    } else {
+      Rect(x, by - 5, 1, 11, cream);
+    }
+  }
+  Text(8, h - 10, "Left/Right: city   +/-: UTC offset   q: leave", dim);
+}
+
+U0 Sky()
+{
+  I64 k, last = -1;
+  Program("Sky");
+  Cls;
+  SkyCompute;
+  DrawIt(&SkyDraw);
+  while (1) {
+    k = KeyHit;
+    if (k == 'q' || k == 27) break;
+    if (k == 131) sky_city = (sky_city + 1) % 12;
+    if (k == 130) sky_city = (sky_city + 11) % 12;
+    if (k == '+') sky_tz[sky_city]++;
+    if (k == '-') sky_tz[sky_city]--;
+    if (k || Ticks / 1000 != last) { last = Ticks / 1000; SkyCompute; }
+    Sleep(50);
+  }
+  DrawIt(0);
+}
+
+// The same figures as text, for the city chosen in Sky.
+U0 SkyPrint()
+{
+  I64 i;
+  SkyCompute;
+  "%s  %d-%02d-%02d", sky_name[sky_city], sky_year, sky_month, sky_day;
+  "  %d %s %d\n", sky_hd, sky_hname[(sky_hm + 11) % 12], sky_hy;
+  for (i = 0; i < 6; i++) "%s %02d:%02d  ", sky_label[i], (sky_at[i] + 30) / 3600, (sky_at[i] + 30) / 60 % 60;
+  "\nMoon day %d, %d%% lit. Qibla %d.%d\n", sky_age / 100 + 1, sky_lit, sky_qibla / 100, sky_qibla / 10 % 10;
+}
+
