@@ -37,6 +37,14 @@ At the prompt:
 
 Programs to look at:
 
+- `Edit("hello");` is a text editor for ZC, in the terminal it is called
+  from: colours, indentation, find, and F5 to save, compile and run, an
+  error bringing the cursor to its line. Files are kept in memory while Z
+  runs. The sources of the programs Z starts with are kept in the kernel,
+  so `Edit("lila");` opens Lila itself, and F5 recompiles it. `Files;`
+  lists everything, `Run("hello");` runs a file, `Type("hello");` prints
+  it, and `tools/zsend.py /dev/ttyS0 --get hello` copies it to Linux.
+
 - `Jelbana;` flies POKER JELBANA, drawn with lines, past a listener at
   0.55 times the speed of the waves. Wavefronts crowd ahead of it and spread
   behind; the pitch on the speaker and the colour of the text follow the
@@ -253,6 +261,11 @@ window, and colours from 0 to 15:
 | `TexNew(w, h)` `TexInto(t)` `TexFree(t)` | A texture; draw into it, then `TexInto(0)`. Colour 255 leaves a hole |
 | `Strip(t, u, x, y, height, width)` `Shade(n)` | Column `u` of a texture, stretched; `Shade` darkens, 0 to 3 |
 | `Floor(t, p, horizon)` | A textured floor in perspective; `p` is described in `kernel/tex.c` |
+| `Cell(col, row, ch, attr)` | Writes one character of the window's text grid directly (attr = fg + 16 * bg) |
+| `Cols`, `Rows` | The size of the window's text grid |
+| `Cursor(col, row)` | Shows the text cursor there; a negative column hides it |
+| `Eval(src)` | Compiles and runs a text; 0, or -1 and `ErrMsg` gives the message |
+| `Source` | The sources of `sys/`, as Z was built with them |
 | `WinW` `WinH` | Size of the window |
 | `MsX` `MsY` `MsB` | The mouse, and its buttons (1 left, 2 right, 4 middle) |
 | `Cls` | Erase the text and the drawing |

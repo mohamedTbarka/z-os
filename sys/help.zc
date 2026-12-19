@@ -37,6 +37,7 @@ U0 Programs()
   Color(15, 0);
   "  The machine\n";
   Color(7, 0);
+  "  Edit(\"hello\");  write ZC, F5 runs it. Files; lists files\n";
   "  Top;       what is running, and how much\n";
   "  Drift;     Z en force\n";
   "  Jelbana;   POKER JELBANA flies past, with the Doppler effect\n";
@@ -174,6 +175,19 @@ U0 About(U8 *name)
     "  Up, Down  choose a task\n";
     "  k         stop it\n";
     "  q or Esc  leave\n";
+  } else if (!StrCmp(name, "Edit")) {
+    AbHead(name, "a text editor for ZC");
+    "Edit(\"hello\"); opens the file hello, or makes it. Files are\n";
+    "kept in memory while Z runs (no disk yet). Edit(\"lila\");\n";
+    "opens the source of Lila itself: change it, F5, and it is\n";
+    "compiled again. Files; lists them all, Run(\"hello\"); runs\n";
+    "one, Type(\"hello\"); prints it (from Linux: zsend.py --get).\n\n";
+    "  F5          save, compile and run; an error goes to its line\n";
+    "  Ctrl+S      save            Ctrl+K  cut the line\n";
+    "  Ctrl+F      find            Ctrl+G  find again\n";
+    "  Arrows, Home, End, Page Up, Page Down, Delete, Tab\n";
+    "  Enter keeps the indentation; } alone goes back a level\n";
+    "  Esc         save and leave\n";
   } else if (!StrCmp(name, "Jelbana")) {
     AbHead(name, "POKER JELBANA and the Doppler effect");
     "The text, drawn with lines, flies past a listener at 0.55\n";

@@ -1,0 +1,508 @@
+// Edit: a text editor for ZC, in the window it is called from.
+//
+// Edit("hello"); opens the file "hello", or creates it. Files live in
+// memory, as long as Z runs: Z has no disk driver yet. The sources of the
+// programs Z starts with are kept in the kernel, so Edit("lila"); opens the
+// source of Lila itself: change it, press F5, and Lila is recompiled.
+//
+// The text is a gap buffer: everything before the cursor at the start of
+// ed_b, everything after it at the end, and the free space between. Typing
+// fills the gap, moving the cursor moves one character across it.
+I64 ed_cap = 262144, ed_buf = 0, ed_gs = 0, ed_ge = 0, ed_top = 0, ed_left = 0, ed_want = -1;
+I64 ed_name = 0, ed_dirty = 0, ed_msg = 0, ed_msga = 0, ed_err = 0, ed_find = 0, ed_flen = 0;
+U8 *ed_b = 0;
+U8 *ed_e = 0;
+U8 *ed_f = 0;
+I64 fl_name[64], fl_text[64], fl_len[64], fl_ver[64], fl_n = 0;   // fl_ver: one more at each save
+
+I64 EdLen() { return ed_cap - (ed_ge - ed_gs); }
+
+I64 EdAt(I64 i)
+{
+  if (i < ed_gs) return ed_b[i];
+  return ed_b[i + ed_ge - ed_gs];
+}
+
+U0 EdLeft() { if (ed_gs > 0) { ed_gs--; ed_ge--; ed_b[ed_ge] = ed_b[ed_gs]; } }
+U0 EdRight() { if (ed_ge < ed_cap) { ed_b[ed_gs] = ed_b[ed_ge]; ed_gs++; ed_ge++; } }
+
+U0 EdGo(I64 p)
+{
+  if (p < 0) p = 0;
+  if (p > EdLen) p = EdLen;
+  while (ed_gs > p) EdLeft;
+  while (ed_gs < p) EdRight;
+}
+
+U0 EdIns(I64 c) { if (ed_gs < ed_ge) { ed_b[ed_gs] = c; ed_gs++; ed_dirty = 1; } }
+U0 EdBack() { if (ed_gs > 0) { ed_gs--; ed_dirty = 1; } }
+U0 EdDel() { if (ed_ge < ed_cap) { ed_ge++; ed_dirty = 1; } }
+
+I64 EdBol(I64 p)
+{
+  while (p > 0 && EdAt(p - 1) != 10) p--;
+  return p;
+}
+
+I64 EdEol(I64 p)
+{
+  I64 n = EdLen;
+  while (p < n && EdAt(p) != 10) p++;
+  return p;
+}
+
+// The whole text in one piece, ending with a zero, in memory of its own.
+I64 EdText()
+{
+  I64 n = EdLen, t = MAlloc(n + 1);
+  U8 *p = t;
+  MemCpy(t, ed_buf, ed_gs);
+  MemCpy(t + ed_gs, ed_buf + ed_ge, ed_cap - ed_ge);
+  p[n] = 0;
+  return t;
+}
+
+U0 EdSet(I64 text, I64 n)
+{
+  if (n > ed_cap - 1024) n = ed_cap - 1024;
+  ed_gs = 0;
+  ed_ge = ed_cap - n;
+  MemCpy(ed_buf + ed_ge, text, n);
+  ed_top = 0;
+  ed_left = 0;
+  ed_want = -1;
+  ed_dirty = 0;
+}
+
+// ---- files, in memory ----
+
+I64 FlFind(U8 *name)
+{
+  I64 i;
+  for (i = 0; i < fl_n; i++)
+    if (!StrCmp(fl_name[i], name)) return i;
+  return -1;
+}
+
+I64 FlCopy(U8 *s)
+{
+  I64 n = StrLen(s), t = MAlloc(n + 1);
+  MemCpy(t, s, n + 1);
+  return t;
+}
+
+// Keep a text under a name; the text becomes the file's own.
+U0 FlKeep(U8 *name, I64 text)
+{
+  I64 i = FlFind(name);
+  if (i < 0) {
+    if (fl_n == 64) return;
+    i = fl_n;
+    fl_n++;
+    fl_name[i] = FlCopy(name);
+    fl_text[i] = 0;
+  }
+  if (fl_text[i]) Free(fl_text[i]);
+  fl_text[i] = text;
+  fl_len[i] = StrLen(text);
+  fl_ver[i]++;
+}
+
+// One more line at the end of a file; a line of 0 empties it first. This is
+// how tools/zsend.py --put brings a file back from Linux: it is not a save.
+U0 FlPut(U8 *name, U8 *line)
+{
+  I64 i = FlFind(name), n, m, t;
+  U8 *p;
+  if (i < 0) {
+    if (fl_n == 64) return;
+    i = fl_n;
+    fl_n++;
+    fl_name[i] = FlCopy(name);
+    fl_text[i] = FlCopy("");
+    fl_len[i] = 0;
+    fl_ver[i] = 0;
+  }
+  if (!line) {
+    Free(fl_text[i]);
+    fl_text[i] = FlCopy("");
+    fl_len[i] = 0;
+    return;
+  }
+  n = fl_len[i];
+  m = StrLen(line);
+  t = MAlloc(n + m + 2);
+  p = t;
+  MemCpy(t, fl_text[i], n);
+  MemCpy(t + n, line, m);
+  p[n + m] = 10;
+  p[n + m + 1] = 0;
+  Free(fl_text[i]);
+  fl_text[i] = t;
+  fl_len[i] = n + m + 1;
+}
+
+// Where the source of a built-in program begins in the kernel's copy of
+// sys/, found by its "//: name.zc" line; -1 if there is none. ed_flen gets
+// its length.
+I64 FlSys(U8 *name)
+{
+  U8 *s = Source;
+  I64 i = 0, j, n = StrLen(name), start = -1;
+  while (s[i]) {
+    if (s[i] == '/' && s[i + 1] == '/' && s[i + 2] == ':' && s[i + 3] == ' ') {
+      if (start >= 0) { ed_flen = i - start; return start; }
+      j = 0;
+      while (j < n && s[i + 4 + j] == name[j]) j++;
+      if (j == n && (s[i + 4 + j] == 10 || (s[i + 4 + j] == '.' && s[i + 5 + j] == 'z'))) {
+        while (s[i] != 10) i++;
+        start = i + 1;
+      }
+    }
+    while (s[i] && s[i] != 10) i++;
+    if (s[i]) i++;
+  }
+  if (start >= 0) ed_flen = i - start;
+  return start;
+}
+
+U0 Files()
+{
+  U8 *s = Source;
+  I64 i = 0, j;
+  Color(14, 0);
+  "Files in memory\n";
+  Color(7, 0);
+  if (!fl_n) "  none yet: Edit(\"hello\"); makes one\n";
+  for (i = 0; i < fl_n; i++) "  %-16s %d bytes\n", fl_name[i], fl_len[i];
+  Color(14, 0);
+  "\nSources of the programs Z starts with (Edit opens them)\n";
+  Color(7, 0);
+  i = 0;
+  j = 0;
+  while (s[i]) {
+    if (s[i] == '/' && s[i + 1] == '/' && s[i + 2] == ':' && s[i + 3] == ' ') {
+      "  ";
+      i += 4;
+      while (s[i] != '.' && s[i] != 10) { PutChar(s[i]); i++; }
+      j++;
+      if (j % 6 == 0) "\n";
+    }
+    while (s[i] && s[i] != 10) i++;
+    if (s[i]) i++;
+  }
+  "\n";
+}
+
+// Print a file, as it is: from Linux, tools/zsend.py --get fetches it.
+U0 Type(U8 *name)
+{
+  I64 i = FlFind(name);
+  if (i < 0) { "no file %s\n", name; return; }
+  "%s", fl_text[i];
+}
+
+I64 Run(U8 *name)
+{
+  I64 i = FlFind(name);
+  if (i < 0) { "no file %s\n", name; return -1; }
+  if (Eval(fl_text[i])) { "%s\n", ErrMsg; return -1; }
+  return 0;
+}
+
+// ---- drawing ----
+
+I64 EdIs(I64 p, I64 n, U8 *w)
+{
+  I64 i;
+  if (StrLen(w) != n) return 0;
+  for (i = 0; i < n; i++)
+    if (EdAt(p + i) != w[i]) return 0;
+  return 1;
+}
+
+I64 EdWordColour(I64 p, I64 n)
+{
+  I64 c = EdAt(p);
+  if (EdIs(p, n, "if") || EdIs(p, n, "else") || EdIs(p, n, "while") || EdIs(p, n, "for")) return 14;
+  if (EdIs(p, n, "return") || EdIs(p, n, "break") || EdIs(p, n, "continue")) return 14;
+  if (EdIs(p, n, "I64") || EdIs(p, n, "U8") || EdIs(p, n, "U0")) return 11;
+  if (c >= 'A' && c <= 'Z') return 9;
+  return 7;
+}
+
+I64 EdWordChar(I64 c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
+
+U0 EdPut(I64 col, I64 row, I64 cols, I64 ch, I64 colour)
+{
+  if (col >= ed_left && col < ed_left + cols) Cell(col - ed_left, row, ch, colour);
+}
+
+// One line of text from p, coloured: comments, strings, numbers, words.
+U0 EdLine(I64 p, I64 row, I64 cols)
+{
+  I64 e = EdEol(p), col = 0, c, k, colour, q;
+  for (k = 0; k < cols; k++) Cell(k, row, ' ', 7);
+  while (p < e && col < ed_left + cols) {
+    c = EdAt(p);
+    if (c == '/' && p + 1 < e && EdAt(p + 1) == '/') {
+      while (p < e) { EdPut(col, row, cols, EdAt(p), 8); p++; col++; }
+    } else if (c == '"' || c == 39) {
+      q = c;
+      EdPut(col, row, cols, c, 10);
+      p++; col++;
+      while (p < e && EdAt(p) != q) {
+        if (EdAt(p) == 92 && p + 1 < e) { EdPut(col, row, cols, 92, 10); p++; col++; }
+        EdPut(col, row, cols, EdAt(p), 10);
+        p++; col++;
+      }
+      if (p < e) { EdPut(col, row, cols, q, 10); p++; col++; }
+    } else if (EdWordChar(c)) {
+      k = p;
+      while (k < e && EdWordChar(EdAt(k))) k++;
+      colour = EdWordColour(p, k - p);
+      if (c >= '0' && c <= '9') colour = 13;
+      while (p < k) { EdPut(col, row, cols, EdAt(p), colour); p++; col++; }
+    } else {
+      EdPut(col, row, cols, c, 7);
+      p++; col++;
+    }
+  }
+}
+
+I64 EdNum(I64 col, I64 row, I64 v, I64 attr)
+{
+  I64 d = 1;
+  while (v / d >= 10) d = d * 10;
+  while (d) { Cell(col, row, '0' + v / d % 10, attr); col++; d = d / 10; }
+  return col;
+}
+
+I64 EdStr(I64 col, I64 row, U8 *s, I64 attr)
+{
+  I64 i = 0;
+  while (s[i]) { Cell(col, row, s[i], attr); col++; i++; }
+  return col;
+}
+
+U0 EdDraw()
+{
+  I64 cols = Cols, rows = Rows - 1, p, r, n, line = 1, lines = 1, col, cy, k, bar = 15 + 16, i;
+  if (rows < 1) return;
+  // Keep the cursor in sight.
+  if (ed_gs < ed_top) ed_top = EdBol(ed_gs);
+  cy = 0;
+  for (p = ed_top; p < ed_gs; p++)
+    if (EdAt(p) == 10) cy++;
+  while (cy > rows - 1) { ed_top = EdEol(ed_top) + 1; cy--; }
+  col = ed_gs - EdBol(ed_gs);
+  if (col < ed_left) ed_left = col;
+  if (col >= ed_left + cols) ed_left = col - cols + 1;
+
+  p = ed_top;
+  for (r = 0; r < rows; r++) {
+    if (p <= EdLen) {
+      EdLine(p, r, cols);
+      p = EdEol(p) + 1;
+    } else {
+      for (k = 0; k < cols; k++) Cell(k, r, ' ', 7);
+      Cell(0, r, '~', 8);
+    }
+  }
+  // The status line.
+  n = EdLen;
+  for (i = 0; i < n; i++)
+    if (EdAt(i) == 10) { lines++; if (i < ed_gs) line++; }
+  for (k = 0; k < cols; k++) Cell(k, rows, ' ', bar);
+  k = EdStr(1, rows, ed_name, bar);
+  if (ed_dirty) k = EdStr(k, rows, " *", bar);
+  k = EdStr(k + 2, rows, "line ", bar);
+  k = EdNum(k, rows, line, bar);
+  k = EdStr(k, rows, "/", bar);
+  k = EdNum(k, rows, lines, bar);
+  k = EdStr(k, rows, "  col ", bar);
+  k = EdNum(k, rows, col + 1, bar);
+  if (ed_msg) EdStr(k + 3, rows, ed_msg, ed_msga);
+  else EdStr(k + 3, rows, "F5 run  ^S save  ^F find  ^K cut line  Esc leave", bar);
+  Cursor(col - ed_left, cy);
+}
+
+// ---- editing ----
+
+// Up or down one line, keeping the column wanted.
+U0 EdVert(I64 dir)
+{
+  I64 bol = EdBol(ed_gs), p, e;
+  if (ed_want < 0) ed_want = ed_gs - bol;
+  if (dir < 0) {
+    if (bol == 0) return;
+    p = EdBol(bol - 1);
+  } else {
+    e = EdEol(ed_gs);
+    if (e >= EdLen) return;
+    p = e + 1;
+  }
+  e = EdEol(p);
+  if (p + ed_want < e) EdGo(p + ed_want); else EdGo(e);
+}
+
+// Enter keeps the indentation, and adds a level after {.
+U0 EdEnter()
+{
+  I64 bol = EdBol(ed_gs), n = 0, i;
+  while (bol + n < ed_gs && EdAt(bol + n) == ' ') n++;
+  if (ed_gs > 0 && EdAt(ed_gs - 1) == '{') n += 2;
+  EdIns(10);
+  for (i = 0; i < n; i++) EdIns(' ');
+}
+
+// } typed alone on a line goes back a level.
+U0 EdClose()
+{
+  I64 bol = EdBol(ed_gs), p = bol;
+  while (p < ed_gs && EdAt(p) == ' ') p++;
+  if (p == ed_gs && ed_gs - bol >= 2) { EdBack; EdBack; }
+  EdIns('}');
+}
+
+U0 EdCutLine()
+{
+  I64 bol = EdBol(ed_gs), e = EdEol(ed_gs);
+  EdGo(bol);
+  while (ed_ge < ed_cap && e > bol) { EdDel; e--; }
+  if (ed_ge < ed_cap) EdDel;
+}
+
+// Ask for a line of text on the status line; 0 if Esc.
+I64 EdAsk(U8 *prompt)
+{
+  I64 rows = Rows - 1, cols = Cols, k, n = 0, c, i, bar = 0 + 14 * 16;
+  while (1) {
+    for (i = 0; i < cols; i++) Cell(i, rows, ' ', bar);
+    k = EdStr(1, rows, prompt, bar);
+    for (i = 0; i < n; i++) Cell(k + i, rows, ed_f[i], bar);
+    Cursor(k + n, rows);
+    c = GetChar;
+    if (c == 27) return 0;
+    if (c == 10) { ed_f[n] = 0; return n; }
+    if (c == 8 && n > 0) n--;
+    if (c >= 32 && c < 127 && n < 60) { ed_f[n] = c; n++; }
+  }
+}
+
+// Find the text asked for, after the cursor, then from the top.
+U0 EdFind()
+{
+  I64 n = ed_flen, len = EdLen, p, i, tries;
+  if (!n) return;
+  p = ed_gs + 1;
+  for (tries = 0; tries < len; tries++) {
+    if (p + n > len) p = 0;
+    i = 0;
+    while (i < n && EdAt(p + i) == ed_f[i]) i++;
+    if (i == n) { EdGo(p); ed_msg = 0; return; }
+    p++;
+  }
+  ed_msg = "not found";
+  ed_msga = 15 + 4 * 16;
+}
+
+U0 EdSave()
+{
+  FlKeep(ed_name, EdText);
+  ed_dirty = 0;
+  ed_msg = "saved in memory";
+  ed_msga = 0 + 10 * 16;
+}
+
+// Line n of the error message "line n: ...", or 0.
+I64 EdErrLine(U8 *m)
+{
+  I64 i = 5, n = 0;
+  if (m[0] != 'l' || m[4] != ' ') return 0;
+  while (m[i] >= '0' && m[i] <= '9') { n = n * 10 + m[i] - '0'; i++; }
+  return n;
+}
+
+// F5: save, compile and run, here. An error brings the cursor to its line.
+U0 EdRun()
+{
+  I64 i, n, p, r;
+  EdSave;
+  Cursor(-1, 0);
+  Cls;
+  Color(8, 0);
+  "Running %s. Ctrl+C stops it.\n\n", ed_name;
+  Color(7, 0);
+  r = Eval(fl_text[FlFind(ed_name)]);
+  if (r) {
+    MemCpy(ed_err, ErrMsg, 120);
+    ed_e[120] = 0;
+    n = EdErrLine(ed_e);
+    p = 0;
+    for (i = 1; i < n; i++) p = EdEol(p) + 1;
+    if (n) EdGo(p);
+    ed_msg = ed_e;
+    ed_msga = 15 + 4 * 16;
+  } else {
+    Color(8, 0);
+    "\n\nDone. Any key goes back to the editor.";
+    Color(7, 0);
+    GetChar;
+    ed_msg = "ran without error";
+    ed_msga = 0 + 10 * 16;
+  }
+  Cls;
+}
+
+U0 Edit(U8 *name)
+{
+  I64 i, k, n;
+  Program("Edit");
+  if (!ed_buf) {
+    ed_buf = MAlloc(ed_cap);
+    ed_b = ed_buf;
+    ed_err = MAlloc(128);
+    ed_e = ed_err;
+    ed_f = MAlloc(64);
+  }
+  if (ed_name) Free(ed_name);
+  ed_name = FlCopy(name);
+  i = FlFind(name);
+  if (i >= 0) EdSet(fl_text[i], fl_len[i]);
+  else {
+    k = FlSys(name);
+    if (k >= 0) EdSet(Source + k, ed_flen); else EdSet(ed_buf, 0);
+  }
+  ed_msg = 0;
+  Cls;
+  while (1) {
+    EdDraw;
+    k = GetChar;
+    if (k != 128 && k != 129) ed_want = -1;
+    ed_msg = 0;
+    if (k == 27) { if (ed_dirty) EdSave; break; }
+    else if (k == 128) EdVert(-1);
+    else if (k == 129) EdVert(1);
+    else if (k == 130) EdLeft;
+    else if (k == 131) EdRight;
+    else if (k == 132) EdGo(EdBol(ed_gs));
+    else if (k == 133) EdGo(EdEol(ed_gs));
+    else if (k == 134) { for (n = 0; n < Rows - 2; n++) EdVert(-1); }
+    else if (k == 135) { for (n = 0; n < Rows - 2; n++) EdVert(1); }
+    else if (k == 136) EdDel;
+    else if (k == 138) EdRun;
+    else if (k == 19) EdSave;
+    else if (k == 11) EdCutLine;
+    else if (k == 6) { ed_flen = EdAsk("Find: "); EdFind; }
+    else if (k == 7) EdFind;
+    else if (k == 8) EdBack;
+    else if (k == 10) EdEnter;
+    else if (k == 9) { EdIns(' '); EdIns(' '); }
+    else if (k == '}') EdClose;
+    else if (k >= 32 && k < 127) EdIns(k);
+  }
+  Cursor(0, 0);
+  Cls;
+  "%s: kept in memory. Edit(\"%s\"); to go on, Run(\"%s\"); to run it.\n", ed_name, ed_name, ed_name;
+}
