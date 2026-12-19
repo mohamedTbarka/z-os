@@ -17,7 +17,7 @@ RES_H := $(lastword $(subst x, ,$(RES)))
 ASDEFS := -DSTAGE2_SECTORS=$(STAGE2_SECTORS) -DKERNEL_SECTORS=$(KERNEL_SECTORS) \
           -DRES_W=$(RES_W) -DRES_H=$(RES_H)
 
-OBJS := $(addprefix $(BUILD)/,entry.o main.o lib.o fmt.o heap.o gfx.o math.o tex.o hw.o ata.o task.o win.o zc.o shell.o)
+OBJS := $(addprefix $(BUILD)/,entry.o main.o lib.o fmt.o heap.o gfx.o math.o tex.o hw.o ata.o task.o win.o zc.o shell.o pdf.o)
 QEMU := qemu-system-x86_64 -drive format=raw,file=$(IMG)
 
 ISO := $(BUILD)/z.iso
@@ -45,7 +45,7 @@ $(BUILD)/sys.zc: $(SYS) | $(BUILD)
 $(BUILD)/entry.o: kernel/entry.asm $(BUILD)/sys.zc | $(BUILD)
 	nasm -f elf64 -o $@ $<
 
-$(BUILD)/%.o: kernel/%.c kernel/k.h kernel/zc.h | $(BUILD)
+$(BUILD)/%.o: kernel/%.c kernel/k.h kernel/zc.h kernel/pdf.h | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/kernel.elf: $(OBJS) kernel/linker.ld
@@ -98,6 +98,8 @@ test: | $(BUILD)
 	$(CC) -std=gnu11 -O1 -Wall -Wextra -fno-omit-frame-pointer -o $(BUILD)/zc_test \
 	    tests/zc_test.c kernel/zc.c kernel/fmt.c
 	$(BUILD)/zc_test
+	$(CC) -std=gnu11 -O1 -Wall -Wextra -o $(BUILD)/pdf_test tests/pdf_test.c kernel/pdf.c
+	$(BUILD)/pdf_test
 
 # Boot headless and talk to the prompt over the serial port.
 boot-test: $(IMG)
