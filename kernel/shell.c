@@ -3,6 +3,7 @@
 
 #include "k.h"
 #include "zc.h"
+#include "pdf.h"
 
 #define ARENA (1 << 20)
 #define HISTORY 16
@@ -226,6 +227,35 @@ static i64 b_heapcheck(void) { return heap_check(); }
 static i64 b_clock(void) { return rtc_seconds(); }
 static i64 b_taskwin(i64 slot) { Task *t = task_at(slot); return t ? t->cols > 0 : 0; }
 static i64 b_taskdaemon(i64 slot) { Task *t = task_at(slot); return t ? t->daemon : 0; }
+/* PDF documents (kernel/pdf.c): PdfOpen(data, n) gives a handle or 0, and
+ * then PdfErr() says why; PdfText(h, page, buf, max) writes a page's text. */
+static i64 b_pdfopen(const u8 *d, i64 n) { return d && n > 0 ? (i64)pdf_open(d, n) : 0; }
+static i64 b_pdferr(void) { return (i64)pdf_error(); }
+static i64 b_pdfpages(Pdf *p) { return pdf_pages(p); }
+static i64 b_pdftext(Pdf *p, i64 page, u8 *buf, i64 max) { return buf ? pdf_text(p, page, buf, max) : 0; }
+static i64 b_pdfinfo(Pdf *p, const char *k, u8 *buf, i64 max) { return k && buf ? pdf_info(p, k, buf, max) : 0; }
+static i64 b_pdfclose(Pdf *p) { pdf_close(p); return 0; }
+static i64 b_to437(const u8 *in, i64 n, u8 *out, i64 max) { return in && out && n >= 0 ? pdf_utf8(in, n, out, max) : 0; }
+/* The second serial port, where files arrive from another machine. */
+static i64 b_com2in(void) { return com2_get(); }
+static i64 b_com2out(const u8 *p, i64 n) { return p && n > 0 ? com2_put(p, n) : 0; }
+static i64 b_com2ok(void) { return com2_ok(); }
+static i64 b_com2read(u8 *p, i64 max) { return p && max > 0 ? com2_read(p, max) : 0; }
+static i64 b_deskclick(void) { return wm_desk_click(); }
+static i64 b_place(i64 x, i64 y, i64 cols, i64 rows) { if (!wm_drawing) wm_place(cur, x, y, cols, rows); return 0; }
+static i64 b_screen(i64 which) { return which ? screen_h : screen_w; }
+/* A window names itself; a daemon keeps the name it is known by. */
+static i64 b_title(const char *s)
+{
+    if (!s || wm_drawing || cur->daemon || cur->cols <= 0)
+        return 0;
+    int i = 0;
+    for (; s[i] && i < (int)sizeof cur->title - 1; i++)
+        cur->title[i] = s[i] >= 32 && s[i] < 127 ? s[i] : ' ';
+    cur->title[i] = 0;
+    wm_dirty = 1;
+    return 0;
+}
 /* Hard disks: DiskCount, DiskSize(d) in sectors, DiskModel(d), DiskPlace(d), and
  * DiskRead/DiskWrite(d, lba, buf, n) of n sectors of 512 bytes: 0 or -1. */
 static i64 b_disks(void) { return ata_count(); }
@@ -382,6 +412,11 @@ static const struct {
     {"Said", b_diwan, 1},         {"SaidColour", b_diwanc, 1}, {"Layer", b_layer, 2},
     {"Idle", b_idle, 0},          {"Jitter", b_jitter, 0},      {"HeapCheck", b_heapcheck, 0},
     {"Clock", b_clock, 0},        {"Hash", b_hash, 2},          {"KText", b_ktext, 1},
+    {"PdfOpen", b_pdfopen, 2},    {"PdfErr", b_pdferr, 0},      {"PdfPages", b_pdfpages, 1},
+    {"PdfText", b_pdftext, 4},    {"PdfInfo", b_pdfinfo, 4},    {"PdfClose", b_pdfclose, 1},
+    {"Com2In", b_com2in, 0},      {"Com2Out", b_com2out, 2},    {"Com2Ok", b_com2ok, 0},
+    {"To437", b_to437, 4},        {"Com2Read", b_com2read, 2},  {"DeskClick", b_deskclick, 0},
+    {"Place", b_place, 4},        {"Screen", b_screen, 1},      {"Title", b_title, 1},
     {"TaskWin", b_taskwin, 1},    {"TaskDaemon", b_taskdaemon, 1},  {"TaskProg", b_taskprog, 1},
     {"StrPrint", ksnprintf, -1},
     {"DiskCount", b_disks, 0},    {"DiskSize", b_disksize, 1},  {"DiskModel", b_diskmodel, 1},

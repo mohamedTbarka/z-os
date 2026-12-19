@@ -158,6 +158,7 @@ void wm_remove(Task *t);
 DC *wm_dc(void);                    /* where the running code draws */
 Task *wm_target(void);              /* whose window that is */
 void wm_clear(void);
+void wm_place(Task *t, i64 x, i64 y, i64 cols, i64 rows);
 extern volatile u8 wm_veiled;       /* a veil covers the screen: input only lifts it */
 void wm_layer(int where, void (*fn)(i64 w, i64 h));    /* 0 under the windows, 1 over all */
 void wm_say(const char *who, int colour, const char *text);
@@ -183,12 +184,18 @@ extern volatile u8 hotkey;          /* scancode of the last F2-F4 pressed */
 extern volatile i64 mouse_x, mouse_y;
 extern volatile u8 mouse_buttons;   /* 1 left, 2 right, 4 middle */
 extern volatile u8 mouse_pressed;   /* buttons pressed since last cleared */
+extern volatile u8 mouse_double;    /* the left button pressed twice, quickly, since last cleared */
 extern void (*fault_hook)(void);    /* where a CPU exception resumes */
 extern char fault_text[64];         /* what the last one was */
 i64 rtc_seconds(void);              /* the battery clock: seconds since midnight */
 
 void serial_init(void);
 void serial_putc(char c);
+i64 com2_get(void);                  /* a byte from COM2, or -1 */
+i64 com2_put(const u8 *p, i64 n);
+i64 com2_read(u8 *p, i64 max);      /* what has arrived, max bytes at most */
+i64 com2_ok(void);
+i64 wm_desk_click(void);             /* last click on the desktop: 1 << 32 if double, | x << 16 | y; or -1 */
 void hw_init(void);
 
 /* ata.c: hard disks, 512-byte sectors */

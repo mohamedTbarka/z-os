@@ -6,7 +6,7 @@ volatile u64 ticks;
 volatile u8 attention;
 volatile u8 hotkey;
 volatile i64 mouse_x, mouse_y;
-volatile u8 mouse_buttons, mouse_pressed;
+volatile u8 mouse_buttons, mouse_pressed, mouse_double;
 void (*fault_hook)(void);
 char fault_text[64];
 
@@ -56,6 +56,83 @@ static void serial_poll(void)
             key_post(c);
     }
 }
+
+/* ---- second serial port (COM2): files from another machine ----
+ * What arrives waits in a ring until a program reads it with Com2In; none of
+ * it goes to the keyboard. Bouderbala listens there for files sent from
+ * Windows (tools/windows/z-send.ps1) or Linux (tools/zput.py). */
+
+#define COM2 0x2F8
+#define RING 32768
+
+static u8 *ring;
+static volatile u32 ring_head, ring_tail;
+static int com2_present;
+
+static void com2_init(void)
+{
+    outb(COM2 + 7, 0xA5);
+    if (inb(COM2 + 7) != 0xA5)
+        return;
+    ring = kmalloc(RING);
+    if (!ring)
+        return;
+    com2_present = 1;
+    outb(COM2 + 1, 0x00);
+    outb(COM2 + 3, 0x80);
+    outb(COM2 + 0, 0x01);               /* 115200 baud */
+    outb(COM2 + 1, 0x00);
+    outb(COM2 + 3, 0x03);               /* 8N1 */
+    outb(COM2 + 2, 0xC7);               /* FIFO on and emptied, interrupt at 14 bytes */
+    outb(COM2 + 4, 0x0B);               /* DTR, RTS, and OUT2, which lets the interrupt out */
+    outb(COM2 + 1, 0x01);               /* interrupt when data arrives */
+}
+
+/* From the interrupt of the port, and from the timer in case one was missed. */
+static void com2_poll(void)
+{
+    while (com2_present && (inb(COM2 + 5) & 1)) {
+        u8 c = inb(COM2);
+        u32 next = (ring_head + 1) % RING;
+        if (next != ring_tail) {        /* full: the sender's checksum will tell */
+            ring[ring_head] = c;
+            ring_head = next;
+        }
+    }
+}
+
+i64 com2_get(void)
+{
+    if (!com2_present || ring_tail == ring_head)
+        return -1;
+    u8 c = ring[ring_tail];
+    ring_tail = (ring_tail + 1) % RING;
+    return c;
+}
+
+i64 com2_put(const u8 *p, i64 n)
+{
+    if (!com2_present)
+        return -1;
+    for (i64 i = 0; i < n; i++) {
+        for (int k = 0; k < 100000 && !(inb(COM2 + 5) & 0x20); k++)
+            ;
+        outb(COM2, p[i]);
+    }
+    return n;
+}
+
+i64 com2_read(u8 *p, i64 max)
+{
+    i64 n = 0;
+    while (n < max && com2_present && ring_tail != ring_head) {
+        p[n++] = ring[ring_tail];
+        ring_tail = (ring_tail + 1) % RING;
+    }
+    return n;
+}
+
+i64 com2_ok(void) { return com2_present; }
 
 /* ---- keyboard (PS/2, scancode set 1) ---- */
 
@@ -261,6 +338,19 @@ static void mouse_byte(u8 b)
     mouse_y = y < 0 ? 0 : y >= screen_h ? screen_h - 1 : y;
     if (packet[1] || packet[2] || buttons != mouse_buttons)
         input_mark();
+    if (buttons & ~mouse_buttons & 1) {     /* a double click is told here, where no press is lost */
+        static u64 press_at;
+        static i64 press_x, press_y;
+        if (ticks - press_at < 450 && mouse_x - press_x < 6 && press_x - mouse_x < 6 &&
+            mouse_y - press_y < 6 && press_y - mouse_y < 6) {
+            mouse_double = 1;
+            press_at = 0;
+        } else {
+            press_at = ticks;
+        }
+        press_x = mouse_x;
+        press_y = mouse_y;
+    }
     mouse_pressed |= buttons & ~mouse_buttons;
     mouse_buttons = buttons;
     wm_dirty = 1;
@@ -473,6 +563,14 @@ __attribute__((interrupt)) static void irq_timer(struct iframe *f)
     if (++ticks % 10 == 0)
         attention = 1;                  /* time for the running task to give way */
     serial_poll();
+    com2_poll();
+    outb(0x20, 0x20);
+}
+
+__attribute__((interrupt)) static void irq_com2(struct iframe *f)
+{
+    (void)f;
+    com2_poll();
     outb(0x20, 0x20);
 }
 
@@ -516,6 +614,7 @@ void hw_init(void)
     set_gate(14, exc14);
     set_gate(0x20, irq_timer);
     set_gate(0x21, irq_kbd);
+    set_gate(0x23, irq_com2);
     set_gate(0x27, irq_spurious);
     set_gate(0x2C, irq_mouse);
 
@@ -525,8 +624,8 @@ void hw_init(void)
     } __attribute__((packed)) idtr = {sizeof idt - 1, (u64)idt};
     __asm__ volatile("lidt %0" : : "m"(idtr));
 
-    /* Remap the PICs to vectors 0x20-0x2F; enable the timer, the keyboard
-     * and the mouse (IRQ 12, behind the second PIC on IRQ 2). */
+    /* Remap the PICs to vectors 0x20-0x2F; enable the timer, the keyboard,
+     * COM2 (IRQ 3) and the mouse (IRQ 12, behind the second PIC on IRQ 2). */
     outb(0x20, 0x11);
     outb(0xA0, 0x11);
     outb(0x21, 0x20);
@@ -535,7 +634,7 @@ void hw_init(void)
     outb(0xA1, 0x02);
     outb(0x21, 0x01);
     outb(0xA1, 0x01);
-    outb(0x21, 0xF8);
+    outb(0x21, 0xF0);
     outb(0xA1, 0xEF);
 
     /* Timer at 1000 Hz. */
@@ -544,6 +643,7 @@ void hw_init(void)
     outb(0x40, div & 0xFF);
     outb(0x40, div >> 8);
 
+    com2_init();
     mouse_init();
     while (inb(0x64) & 1)
         inb(0x60);

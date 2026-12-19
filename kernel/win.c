@@ -52,6 +52,7 @@ static int voice_colour;
 static u64 voice_until;
 
 static Task *grab;                  /* window being moved or resized */
+static volatile i64 desk_click = -1; /* a click on the desktop, for whoever keeps it */
 static int resizing, grab_x, grab_y;
 
 static int clampi(i64 v, int lo, int hi)
@@ -208,6 +209,17 @@ static void resize(Task *t, int cols, int rows)
     wm_dirty = 1;
 }
 
+/* A program places its own window: x, y of its top left corner, in pixels. */
+void wm_place(Task *t, i64 x, i64 y, i64 cols, i64 rows)
+{
+    if (!t || t->cols <= 0)
+        return;
+    __asm__ volatile("cli");
+    resize(t, cols, rows);
+    move(t, x, y);
+    __asm__ volatile("sti");
+}
+
 /* The front-most window under a point, frame included. */
 static Task *window_at(int x, int y)
 {
@@ -226,16 +238,20 @@ static void pointer(void)
 
     if (wm_veiled) {
         mouse_pressed = 0;
+        mouse_double = 0;
         return;
     }
 
     __asm__ volatile("cli");
-    u8 pressed = mouse_pressed;
+    u8 pressed = mouse_pressed, twice = mouse_double;
     mouse_pressed = 0;
+    mouse_double = 0;
     __asm__ volatile("sti");
 
     if (pressed & 1) {
         Task *t = window_at(x, y);
+        if (!t && y >= BAR)
+            desk_click = (i64)(twice != 0) << 32 | (i64)x << 16 | y;
         if (t) {
             int right = t->x + t->cols * CELL, bottom = t->y + t->rows * CELL;
             raise(t);
@@ -340,6 +356,15 @@ static void window(Task *t)
     else
         t->draw(w, h);
     wm_drawing = NULL;
+}
+
+i64 wm_desk_click(void)
+{
+    __asm__ volatile("cli");
+    i64 c = desk_click;
+    desk_click = -1;
+    __asm__ volatile("sti");
+    return c;
 }
 
 /* ---- layers, and what background tasks say ---- */
