@@ -4,6 +4,8 @@
   %LOCALAPPDATA%\Z\z-send.ps1.
 #>
 $paths = @(
+    (Join-Path ([Environment]::GetFolderPath("SendTo")) "Z (VMware).lnk"),
+    (Join-Path ([Environment]::GetFolderPath("Desktop")) "Send to Z.lnk"),
     (Join-Path ([Environment]::GetFolderPath("SendTo")) "Z (VMware).cmd"),
     (Join-Path ([Environment]::GetFolderPath("Desktop")) "Send to Z.cmd"),
     (Join-Path (Join-Path $env:LOCALAPPDATA "Z") "z-send.ps1")

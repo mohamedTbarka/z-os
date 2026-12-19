@@ -4,8 +4,11 @@
   desktop: files dropped on it go to the desktop of Z.
 
 .DESCRIPTION
-  Copies z-send.ps1 into %LOCALAPPDATA%\Z and writes two small .cmd files
-  that run it: one in the Send to folder, one on the desktop. Nothing else
+  Copies z-send.ps1 into %LOCALAPPDATA%\Z and makes two shortcuts that run
+  it: one in the Send to folder, one on the desktop. They are shortcuts to
+  powershell.exe, not .cmd files, so the names of the files given to them
+  reach the script as they are and no shell reads them as commands (a file
+  named a&b.pdf stays a file). Nothing else
   is changed; uninstall.ps1 removes them. Everything goes into your own
   profile: no administrator rights are needed.
 
@@ -28,11 +31,26 @@ $script = Join-Path $dir "z-send.ps1"
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "z-send.ps1") -Destination $script -Force
 Unblock-File -LiteralPath $script
 
-$line = "@powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$script`" %*"
-$sendto = Join-Path ([Environment]::GetFolderPath("SendTo")) "Z (VMware).cmd"
-$desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "Send to Z.cmd"
-Set-Content -LiteralPath $sendto -Value $line -Encoding ASCII
-Set-Content -LiteralPath $desktop -Value $line -Encoding ASCII
+$powershell = Join-Path $PSHOME "powershell.exe"
+$shell = New-Object -ComObject WScript.Shell
+function Shortcut($path) {
+    $l = $shell.CreateShortcut($path)
+    $l.TargetPath = $powershell
+    $l.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
+    $l.WorkingDirectory = $dir
+    $l.Description = "Send files to the desktop of Z"
+    $l.Save()
+}
+$sendto = Join-Path ([Environment]::GetFolderPath("SendTo")) "Z (VMware).lnk"
+$desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "Send to Z.lnk"
+Shortcut $sendto
+Shortcut $desktop
+foreach ($old in @("Z (VMware).cmd", "Send to Z.cmd")) {   # left by an earlier version
+    foreach ($where in @("SendTo", "Desktop")) {
+        $p = Join-Path ([Environment]::GetFolderPath($where)) $old
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p }
+    }
+}
 
 Write-Host "Installed:"
 Write-Host "  $script"
