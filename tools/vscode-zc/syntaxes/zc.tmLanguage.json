@@ -55,7 +55,7 @@
     },
     "builtins": {
       "name": "support.function.zc",
-      "match": "\\b(Print|PutChar|GetChar|KeyHit|Cls|Color|GotoXY|Plot|Line|Rect|Circle|Sleep|Ticks|Rand|Seed|MAlloc|Free|MemFree|StrLen|StrCmp|MemSet|MemCpy|InB|OutB|Snd|KbdFr|KbdUs|Help|Reboot|Text|WinW|WinH|MsX|MsY|MsB|DrawIt|Spawn|Term|Exit|MemTotal|TaskName|TaskState|TaskTime|IdleTime|TaskSelf|Kill|Shutdown|Sin|Cos|ATan2|Sqrt|RGB|Pen|Tri|Key|TexNew|TexFree|TexInto|Shade|Strip|Floor|Program)\\b"
+      "match": "\\b(Print|PutChar|GetChar|KeyHit|Cls|Color|GotoXY|Plot|Line|Rect|Circle|Sleep|Ticks|Rand|Seed|MAlloc|Free|MemFree|StrLen|StrCmp|MemSet|MemCpy|InB|OutB|Snd|KbdFr|KbdUs|Help|Reboot|Text|WinW|WinH|MsX|MsY|MsB|DrawIt|Spawn|Term|Exit|MemTotal|TaskName|TaskState|TaskTime|IdleTime|TaskSelf|Kill|Shutdown|Sin|Cos|ATan2|Sqrt|RGB|Pen|Tri|Key|TexNew|TexFree|TexInto|Shade|Strip|Floor|Program|Cell|Cols|Rows|Cursor|Eval|ErrMsg|Source|Daemon|Why|Say|Said|SaidColour|Layer|Idle|Jitter|HeapCheck|Clock|Hash|KText|TaskWin|TaskDaemon|TaskProg|StrPrint)\\b"
     },
     "calls": {
       "match": "\\b([A-Z][A-Za-z0-9_]*)\\s*(?=\\()",
