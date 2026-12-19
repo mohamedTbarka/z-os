@@ -16,8 +16,9 @@ nothing is lost while Z compiles. Sending stops at the first error.
     tools/zsend.py /dev/ttyS0 --keep ~/zfiles         keep what Bouderbala carries
 
 A terminal must be the window in front in Z, except for --keep: that one
-only listens. Z has no disk; Bouderbala, one of its daemons, sends each file
-saved with Edit over the serial port, and --keep writes it into DIR.
+only listens. When Z has no khzana on a hard disk (or with Carry(1); in Z),
+Bouderbala, one of its daemons, sends each file saved with Edit over the
+serial port, and --keep writes it into DIR.
 """
 import os
 import re

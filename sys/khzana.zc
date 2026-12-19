@@ -1,0 +1,262 @@
+// Khzana: the treasury of Z, on a hard disk.
+//
+// In Morocco, they say, buried treasure (the kanz) is guarded by djinn. Here
+// the treasure is your files, and the mlouk keep it: Bouderbala buries each
+// file Edit saves and digs them all up at boot, and the Chorfa read every one
+// again to check its fingerprint.
+//
+// The disk, once Format(d); has prepared it:
+//   sector 0         left empty, so that the disk never looks bootable
+//   sector 1         "ZKHZANA1", then the number of slots and their size
+//   sectors 2 to 9   the directory: 64 entries of 64 bytes
+//                    name (31 characters and a zero), length, generation,
+//                    fingerprint (Hash), in use
+//   from sector 16   64 slots of 512 sectors: 256 KiB per file
+// A file is written first and its entry after, so that a cut in the middle
+// leaves the old entry, or a fingerprint that does not match.
+
+I64 kz_disk = -1, kz_dir = 0, kz_tbuf = 0, kz_busy = 0, kz_ver[64], fl_sent[64];   // kz_ver, fl_sent: per file of Edit
+kz_dir = MAlloc(4096);
+kz_tbuf = MAlloc(262144 + 512);
+
+I64 KzGet(U8 *b, I64 at)
+{
+  I64 v = 0, i;
+  for (i = 7; i >= 0; i--) v = v << 8 | b[at + i];
+  return v;
+}
+
+U0 KzPut(U8 *b, I64 at, I64 v)
+{
+  I64 i;
+  for (i = 0; i < 8; i++) { b[at + i] = v & 255; v = v >> 8; }
+}
+
+I64 KzEntry(I64 slot) { return kz_dir + slot * 64; }
+
+I64 KzUsed(I64 slot)
+{
+  U8 *e = KzEntry(slot);
+  return e[0] && KzGet(e, 56) == 1;
+}
+
+I64 KzFind(U8 *name)
+{
+  I64 s;
+  for (s = 0; s < 64; s++)
+    if (KzUsed(s) && !StrCmp(KzEntry(s), name)) return s;
+  return -1;
+}
+
+I64 KzCount()
+{
+  I64 s, n = 0;
+  for (s = 0; s < 64; s++) if (KzUsed(s)) n++;
+  return n;
+}
+
+// Write the directory sector that holds this slot's entry.
+I64 KzWriteEntry(I64 slot) { return DiskWrite(kz_disk, 2 + slot / 8, kz_dir + slot / 8 * 512, 1); }
+
+// A disk that starts with a boot sector is a system's, maybe Z's own.
+I64 KzBootable(I64 d, U8 *b)
+{
+  if (DiskRead(d, 0, b, 1)) return 1;
+  return b[510] == 85 && b[511] == 170;
+}
+
+I64 KzIsKhzana(I64 d, U8 *b)
+{
+  if (DiskRead(d, 1, b, 1)) return 0;
+  return b[0] == 'Z' && b[1] == 'K' && b[2] == 'H' && b[3] == 'Z' && b[4] == 'A' && b[5] == 'N' && b[6] == 'A' && b[7] == '1';
+}
+
+// A file into Edit's files, as it was on the disk: not a new save.
+U0 KzToMemory(U8 *name, I64 text)
+{
+  I64 i;
+  FlPut(name, 0);
+  i = FlFind(name);
+  if (i < 0) { Free(text); return; }
+  Free(fl_text[i]);
+  fl_text[i] = text;
+  fl_len[i] = StrLen(text);
+  kz_ver[i] = fl_ver[i];
+  fl_sent[i] = fl_ver[i];
+}
+
+// Read a slot into buf, zero ended; its length, or -1 if the disk refused,
+// -2 if the fingerprint does not match.
+I64 KzRead(I64 slot, U8 *buf)
+{
+  U8 *e = KzEntry(slot);
+  I64 n = KzGet(e, 32), secs = (n + 511) / 512;
+  if (n < 0 || n > 262144) return -2;
+  if (secs && DiskRead(kz_disk, 16 + slot * 512, buf, secs)) return -1;
+  buf[n] = 0;
+  if (Hash(buf, n) != KzGet(e, 48)) return -2;
+  return n;
+}
+
+// Bury a text under a name, using buf (256 KiB and a sector) to write from.
+// 0, or a message saying why not.
+I64 KzBury2(U8 *name, U8 *text, I64 n, U8 *buf)
+{
+  I64 s = KzFind(name), secs = (n + 511) / 512, g = 0;
+  U8 *e;
+  if (kz_disk < 0) return "no khzana";
+  if (StrLen(name) > 31) return "the name is longer than 31 letters";
+  if (n > 262144) return "larger than 256 KiB";
+  if (s < 0) {
+    for (s = 0; s < 64; s++) if (!KzUsed(s)) break;
+    if (s == 64) return "the khzana is full: 64 files";
+  } else {
+    g = KzGet(KzEntry(s), 40);
+  }
+  MemCpy(buf, text, n);
+  MemSet(buf + n, 0, secs * 512 - n + 1);
+  if (secs && DiskWrite(kz_disk, 16 + s * 512, buf, secs)) return "the disk refused to write";
+  e = KzEntry(s);
+  MemSet(e, 0, 64);
+  MemCpy(e, name, StrLen(name));
+  KzPut(e, 32, n);
+  KzPut(e, 40, g + 1);
+  KzPut(e, 48, Hash(text, n));
+  KzPut(e, 56, 1);
+  if (KzWriteEntry(s)) return "the disk refused to write";
+  return 0;
+}
+
+I64 KzBury(U8 *name, U8 *text, I64 n, U8 *buf)
+{
+  I64 r;
+  kz_busy = 1;                          // the Chorfa do not read while a file goes down
+  r = KzBury2(name, text, n, buf);
+  kz_busy = 0;
+  return r;
+}
+
+// Open the khzana on the first disk that has one, and dig up its files.
+U0 KzOpen()
+{
+  I64 d, s, n, t, got = 0, bad = 0;
+  U8 *b = kz_tbuf;
+  kz_disk = -1;
+  for (d = 0; d < DiskCount; d++) {
+    if (!KzIsKhzana(d, b)) continue;
+    if (DiskRead(d, 2, kz_dir, 8)) continue;
+    kz_disk = d;
+    break;
+  }
+  if (kz_disk < 0) {
+    for (d = 0; d < DiskCount; d++) {
+      if (KzBootable(d, b)) continue;
+      "Disk %d has no khzana yet: Format(%d); prepares it for your files.\n", d, d;
+    }
+    return;
+  }
+  for (s = 0; s < 64; s++) {
+    if (!KzUsed(s)) continue;
+    n = KzRead(s, kz_tbuf);
+    if (n < 0) { bad++; "  %s is damaged on the disk: left there.\n", KzEntry(s); continue; }
+    t = MAlloc(n + 1);
+    MemCpy(t, kz_tbuf, n + 1);
+    KzToMemory(KzEntry(s), t);
+    got++;
+  }
+  "The khzana is open on disk %d: %d files dug up", kz_disk, got;
+  if (bad) ", %d damaged", bad;
+  ".\n";
+}
+
+U0 Disks()
+{
+  I64 d;
+  U8 *b = kz_tbuf;
+  if (!DiskCount) "No hard disk. In VMware, add one of type IDE.\n";
+  for (d = 0; d < DiskCount; d++) {
+    "  %d  %-18s %-17s %5d MiB  ", d, DiskPlace(d), DiskModel(d), DiskSize(d) / 2048;
+    if (d == kz_disk) { Color(10, 0); "the khzana"; }
+    else if (KzBootable(d, b)) { Color(8, 0); "a boot disk: never written"; }
+    else if (KzIsKhzana(d, b)) { Color(14, 0); "another khzana"; }
+    else { Color(7, 0); "free: Format(%d);", d; }
+    Color(7, 0);
+    "\n";
+  }
+}
+
+// Prepare disk d for files. It refuses a disk that starts with a boot sector.
+U0 Format(I64 d)
+{
+  U8 *b = kz_tbuf;
+  I64 i;
+  if (d < 0 || d >= DiskCount) { "There is no disk %d. Disks; lists them.\n", d; return; }
+  if (KzBootable(d, b)) { "Disk %d starts with a boot sector (Z's own, or a system's): never.\n", d; return; }
+  if (DiskSize(d) < 16 + 64 * 512) { "Disk %d is too small: 17 MiB at least.\n", d; return; }
+  if (KzIsKhzana(d, b)) "Disk %d already holds a khzana: its files will be lost.\n", d;
+  "Prepare disk %d (%s, %d MiB) for Z's files? y/n ", d, DiskModel(d), DiskSize(d) / 2048;
+  if (GetChar != 'y') { "\nNothing was written.\n"; return; }
+  MemSet(b, 0, 4096);
+  if (DiskWrite(d, 2, b, 8)) { "\nThe disk refused to write.\n"; return; }
+  MemCpy(b, "ZKHZANA1", 8);
+  KzPut(b, 8, 64);
+  KzPut(b, 16, 512);
+  if (DiskWrite(d, 1, b, 1)) { "\nThe disk refused to write.\n"; return; }
+  MemSet(kz_dir, 0, 4096);
+  kz_disk = d;
+  for (i = 0; i < fl_n; i++) kz_ver[i] = 0 - 1;      // Bouderbala buries them all
+  "\nThe khzana is ready on disk %d. Every file Edit saves is buried in it.\n", d;
+}
+
+U0 Khzana()
+{
+  I64 s, n = 0;
+  U8 *e;
+  Program("Khzana");
+  Color(14, 0); "The khzana";
+  Color(8, 0); "   Bouderbala buries, the Chorfa keep the lineage\n\n";
+  Color(7, 0);
+  if (kz_disk < 0) {
+    "No khzana is open: files live in memory until Z stops.\n\n";
+    Disks;
+    return;
+  }
+  "On disk %d, %s, %s.\n\n", kz_disk, DiskModel(kz_disk), DiskPlace(kz_disk);
+  for (s = 0; s < 64; s++) {
+    if (!KzUsed(s)) continue;
+    e = KzEntry(s);
+    "  %-24s %7d bytes   generation %d\n", e, KzGet(e, 32), KzGet(e, 40);
+    n++;
+  }
+  if (!n) "  nothing buried yet: Edit(\"hello\"); and Ctrl+S\n";
+  "\n%d of 64 slots, 256 KiB each.  Forget(\"name\"); removes one.\n", n;
+}
+
+// Remove a file from memory and from the khzana.
+U0 Forget(U8 *name)
+{
+  I64 i = FlFind(name), s = KzFind(name), k;
+  U8 *e;
+  if (i < 0 && s < 0) { "No file %s.\n", name; return; }
+  if (s >= 0) {
+    e = KzEntry(s);
+    MemSet(e, 0, 64);
+    if (KzWriteEntry(s)) "The disk refused to write.\n";
+  }
+  if (i >= 0) {
+    Free(fl_name[i]);
+    Free(fl_text[i]);
+    for (k = i; k < fl_n - 1; k++) {
+      fl_name[k] = fl_name[k + 1];
+      fl_text[k] = fl_text[k + 1];
+      fl_len[k] = fl_len[k + 1];
+      fl_ver[k] = fl_ver[k + 1];
+      kz_ver[k] = kz_ver[k + 1];
+      fl_sent[k] = fl_sent[k + 1];
+    }
+    fl_n--;
+  }
+  "%s is forgotten.\n", name;
+}
+
+KzOpen;

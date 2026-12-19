@@ -39,6 +39,7 @@ U0 Programs()
   Color(7, 0);
   "  Edit(\"hello\");  write ZC, F5 runs it. Files; lists files\n";
   "  Mlouk;     the daemons, after the spirits of the lila\n";
+  "  Khzana;    your files on the hard disk. Disks; Format(1);\n";
   "  Top;       what is running, and how much\n";
   "  Drift;     Z en force\n";
   "  Jelbana;   POKER JELBANA flies past, with the Doppler effect\n";
@@ -178,8 +179,8 @@ U0 About(U8 *name)
     "  q or Esc  leave\n";
   } else if (!StrCmp(name, "Edit")) {
     AbHead(name, "a text editor for ZC");
-    "Edit(\"hello\"); opens the file hello, or makes it. Files are\n";
-    "kept in memory while Z runs (no disk yet). Edit(\"lila\");\n";
+    "Edit(\"hello\"); opens the file hello, or makes it. Saved files\n";
+    "go to the khzana on disk (Khzana;). Edit(\"lila\");\n";
     "opens the source of Lila itself: change it, F5, and it is\n";
     "compiled again. Files; lists them all, Run(\"hello\"); runs\n";
     "one, Type(\"hello\"); prints it (from Linux: zsend.py --get).\n\n";
@@ -199,19 +200,34 @@ U0 About(U8 *name)
     "               after 1, 4, 9 s; four falls, and banished\n";
     "  Jilali       opens the lila: At(\"23:00\", \"Lila;\");\n";
     "               In(60, \"Sky;\"); Jobs; Unwait;\n";
-    "  Bouderbala   patched cloak: files saved with Edit, piece\n";
-    "               by piece to Linux (zsend.py --keep); Carry(0)\n";
+    "  Bouderbala   patched cloak: buries saved files in the\n";
+    "               khzana (disk), digs them up at boot; Carry(1)\n";
     "  Moussa       the sea: walks the heap, sees overflows\n";
     "  Hammou       the knife: names a window at 90%% for 20 s;\n";
     "               Knife(1); cuts it after a minute\n";
     "  Mimoun       the night: a veil when idle; Night(60);\n";
-    "  Chorfa       the lineage: a fingerprint per kernel page\n";
+    "  Chorfa       the lineage: kernel pages, buried files\n";
     "  Mira         joy: Sing(\"D4 F4 G4 A4*\"); Quiet(1);\n";
     "  Malika       perfume: incense on the desktop\n";
     "  Aicha        the river: stirs Rand with your hands\n\n";
     "Release(\"Mira\"); dismisses one, Summon(\"Mira\"); calls it.\n";
     "Your own: a U0 Mine() that loops for ever, then\n";
     "Mlk(\"Mine\", &Mine, 11, \"what it does\", \"C5 D5\");\n";
+  } else if (!StrCmp(name, "Khzana")) {
+    AbHead(name, "the treasury of Z, on a hard disk");
+    "Buried treasure, they say in Morocco, is guarded by djinn.\n";
+    "Here the treasure is your files, and the mlouk keep it.\n\n";
+    "Disks; lists the hard disks. Format(1); prepares disk 1,\n";
+    "once: it refuses a disk that starts with a boot sector,\n";
+    "Z's own or another system's. Then every file Edit saves\n";
+    "is buried by Bouderbala within two seconds, and all are\n";
+    "dug up at the next boot. Every minute the Chorfa read\n";
+    "each one again and check its fingerprint.\n\n";
+    "  Khzana;           what is buried\n";
+    "  Forget(\"hello\");  removes a file, from memory and disk\n";
+    "  64 files of 256 KiB at most; names of 31 letters\n\n";
+    "In VMware: Settings, Add, Hard Disk, type IDE, a new disk\n";
+    "of 1 GB. In QEMU, make run adds khzana.img as disk 1.\n";
   } else if (!StrCmp(name, "Jelbana")) {
     AbHead(name, "POKER JELBANA and the Doppler effect");
     "The text, drawn with lines, flies past a listener at 0.55\n";

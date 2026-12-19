@@ -37,7 +37,7 @@ $(BUILD)/stage2.bin: boot/stage2.asm | $(BUILD)
 	nasm -f bin $(ASDEFS) -o $@ $<
 
 # What Z compiles when it starts: the programs, then boot.zc and its banner.
-SYS := sys/zellige.zc sys/sky.zc sys/mosque.zc sys/riad.zc sys/talisman.zc sys/lila.zc sys/knots.zc sys/salt.zc sys/jadwal.zc sys/hjab.zc sys/jelbana.zc sys/edit.zc sys/mlouk.zc sys/help.zc sys/boot.zc
+SYS := sys/zellige.zc sys/sky.zc sys/mosque.zc sys/riad.zc sys/talisman.zc sys/lila.zc sys/knots.zc sys/salt.zc sys/jadwal.zc sys/hjab.zc sys/jelbana.zc sys/edit.zc sys/khzana.zc sys/mlouk.zc sys/help.zc sys/boot.zc
 
 $(BUILD)/sys.zc: $(SYS) | $(BUILD)
 	for f in $(SYS); do echo "//: $$(basename $$f)"; cat $$f; done > $@
@@ -74,13 +74,21 @@ $(ISO): $(BUILD)/cdboot.bin $(BUILD)/stage2.bin $(BUILD)/kernel.bin tools/mkiso.
 # it in a small window. The serial port (this terminal) mirrors the console.
 VIEW := -display gtk,zoom-to-fit=on -full-screen
 
-run: $(IMG)
-	$(QEMU) $(VIEW) -serial stdio
+# A second disk for the khzana, where Z keeps files (Format(1); once in Z).
+# Outside build/, so that make clean does not lose them.
+KZ := khzana.img
+DISK := -drive format=raw,file=$(KZ),index=1,media=disk
+
+$(KZ):
+	truncate -s 64M $@
+
+run: $(IMG) | $(KZ)
+	$(QEMU) $(DISK) $(VIEW) -serial stdio
 
 # Z with its serial port on a socket: tools/zsend.py sends files to it while
 # it runs (make send F=sys/lila.zc), no rebuilding.
-live: $(IMG)
-	$(QEMU) $(VIEW) -serial unix:$(BUILD)/serial.sock,server=on,wait=off
+live: $(IMG) | $(KZ)
+	$(QEMU) $(DISK) $(VIEW) -serial unix:$(BUILD)/serial.sock,server=on,wait=off
 
 send:
 	tools/zsend.py $(BUILD)/serial.sock $(F)

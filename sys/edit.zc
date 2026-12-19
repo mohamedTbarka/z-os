@@ -1,7 +1,8 @@
 // Edit: a text editor for ZC, in the window it is called from.
 //
 // Edit("hello"); opens the file "hello", or creates it. Files live in
-// memory, as long as Z runs: Z has no disk driver yet. The sources of the
+// memory; when a disk holds a khzana (sys/khzana.zc), Bouderbala buries each
+// saved file in it, and digs them all up at the next boot. The sources of the
 // programs Z starts with are kept in the kernel, so Edit("lila"); opens the
 // source of Lila itself: change it, press F5, and Lila is recompiled.
 //
@@ -411,7 +412,7 @@ U0 EdSave()
 {
   FlKeep(ed_name, EdText);
   ed_dirty = 0;
-  ed_msg = "saved in memory";
+  ed_msg = "saved";
   ed_msga = 0 + 10 * 16;
 }
 
@@ -504,5 +505,5 @@ U0 Edit(U8 *name)
   }
   Cursor(0, 0);
   Cls;
-  "%s: kept in memory. Edit(\"%s\"); to go on, Run(\"%s\"); to run it.\n", ed_name, ed_name, ed_name;
+  "%s: saved. Edit(\"%s\"); to go on, Run(\"%s\"); to run it.\n", ed_name, ed_name, ed_name;
 }

@@ -39,11 +39,23 @@ Programs to look at:
 
 - `Edit("hello");` is a text editor for ZC, in the terminal it is called
   from: colours, indentation, find, and F5 to save, compile and run, an
-  error bringing the cursor to its line. Files are kept in memory while Z
-  runs. The sources of the programs Z starts with are kept in the kernel,
+  error bringing the cursor to its line. Saved files go to the khzana, on
+  the hard disk, when there is one (below). The sources of the programs Z starts with are kept in the kernel,
   so `Edit("lila");` opens Lila itself, and F5 recompiles it. `Files;`
   lists everything, `Run("hello");` runs a file, `Type("hello");` prints
   it, and `tools/zsend.py /dev/ttyS0 --get hello` copies it to Linux.
+
+- `Khzana;` shows your files on the hard disk. Buried treasure, they say
+  in Morocco, is guarded by djinn: here the treasure is your files, kept
+  by two of the mlouk. `Disks;` lists the disks (ATA in PIO mode, the IDE
+  disks of QEMU and VMware). `Format(1);` prepares disk 1, once; it
+  refuses a disk that starts with a boot sector, Z's own or another
+  system's. From then on, every file Edit saves is buried within two
+  seconds and dug up at the next boot, and the Chorfa check each one's
+  fingerprint every minute. 64 files of 256 KiB at most; `Forget("x");`
+  removes one. In VMware: Settings, Add, Hard Disk, type IDE, a new disk
+  of 1 GB. `make run` gives QEMU `khzana.img` (64 MiB, outside `build/`)
+  as disk 1.
 
 - `Mlouk;` shows the daemons of Z, named after the spirits of the Gnawa
   lila. Each one is a task without a window, started at boot, with one job
@@ -55,11 +67,11 @@ Programs to look at:
   |---|---|---|
   | Chamharouch | king and judge of the djinn | supervisor: brings back a daemon that falls after 1, 4, then 9 s, and banishes it at the fourth fall in a minute |
   | Jilali | white, opens the lila | opens things at their hour: `At("23:00", "Lila;");`, `In(60, "Sky;");`, `Jobs;` |
-  | Bouderbala | the patched cloak | sends each file saved with Edit to Linux, piece by piece, over the serial port; `tools/zsend.py PORT --keep DIR` writes them down |
+  | Bouderbala | the patched cloak | buries each file saved with Edit in the khzana, on disk, and digs them all up at boot; without a disk, sends them to Linux piece by piece over the serial port, where `tools/zsend.py PORT --keep DIR` writes them down |
   | Moussa | blue, the sea | walks the heap every 2 s: a program that writes past its `MAlloc` breaks the next header, and he says where |
   | Hammou | red, the knife | names a window that eats over 90% of the processor for 20 s; with `Knife(1);`, cuts it after a minute |
   | Mimoun | black | a night veil when nobody has typed for a while (`Night(60);`); a key lifts it and does nothing else |
-  | Chorfa | green, the lineage | a fingerprint of every page of the kernel's code and constants, read again every 10 s |
+  | Chorfa | green, the lineage | a fingerprint of every page of the kernel's code and constants, read again every 10 s, and of every file in the khzana, read again every minute |
   | Mira | yellow, joy | plays music for everyone: `Sing("D4 F4 G4 A4*");`, `Quiet(1);` |
   | Malika | violet, perfume | an incense burner on the desktop; the smoke takes the colour of whoever spoke last |
   | Aicha | the river | stirs `Rand` with the clock cycle counter at each key and mouse move, so it is no longer the same at every boot |
@@ -306,6 +318,8 @@ window, and colours from 0 to 15:
 | `KText(0)`, `KText(1)` | Where the kernel's code and constants begin and end |
 | `TaskWin(i)`, `TaskDaemon(i)`, `TaskProg(i)` | Whether task i has a window, is a daemon, and what it runs |
 | `StrPrint(buf, size, fmt, ...)` | Formats into buf, like a string statement prints |
+| `DiskCount`, `DiskSize(d)`, `DiskModel(d)`, `DiskPlace(d)` | The hard disks: how many, their size in sectors of 512 bytes, name, and where they sit |
+| `DiskRead(d, lba, buf, n)`, `DiskWrite(d, lba, buf, n)` | n sectors from sector lba; 0, or -1 if the disk refused |
 | `WinW` `WinH` | Size of the window |
 | `MsX` `MsY` `MsB` | The mouse, and its buttons (1 left, 2 right, 4 middle) |
 | `Cls` | Erase the text and the drawing |

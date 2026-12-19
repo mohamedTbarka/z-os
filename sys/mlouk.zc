@@ -341,13 +341,14 @@ U0 MkJilali()
   }
 }
 
-// ---- Bouderbala, of the patched cloak: he carries files across the sea ----
+// ---- Bouderbala, of the patched cloak: he buries the files, and carries them ----
 //
-// His derbala is cut from many pieces. He takes the files that Edit saved
-// and sends them, piece by piece, over the serial port, when nobody types.
-// On Linux, tools/zsend.py PORT --keep DIR puts the pieces together again.
+// His derbala is cut from many pieces. Each file that Edit saves, he buries
+// in the khzana when there is a disk (sys/khzana.zc), and he sends it, piece
+// by piece, over the serial port when nobody types. On Linux,
+// tools/zsend.py PORT --keep DIR puts the pieces together again.
 
-I64 bd_sent[64], bd_on = 1, bd_n = 0;
+I64 bd_on = 2, bd_n = 0, bd_buried = 0, bd_kbuf = 0;   // bd_on 2: across the sea only without a khzana
 
 U0 BdSend(I64 i)
 {
@@ -377,26 +378,43 @@ U0 BdSend(I64 i)
 U0 Carry(I64 on)
 {
   bd_on = on;
-  if (on) "Bouderbala carries the files again.\n";
-  else "Bouderbala rests.\n";
+  if (on) "Bouderbala carries the files across the sea, khzana or not.\n";
+  else "Bouderbala no longer crosses the sea.\n";
 }
 
 U0 MkBouderbala()
 {
-  I64 me = MkFind("Bouderbala"), i;
+  I64 me = MkFind("Bouderbala"), i, v, t, why;
+  if (!bd_kbuf) bd_kbuf = MAlloc(262144 + 512);
   while (1) {
     Sleep(2000);
-    if (bd_on && Idle > 3000) {
+    if (kz_disk >= 0) {
       for (i = 0; i < fl_n; i++) {
-        if (bd_sent[i] == fl_ver[i]) continue;
-        bd_sent[i] = fl_ver[i];
-        BdSend(i);
-        bd_n++;
-        MkSay(me, "carried %s across the sea, %d bytes", fl_name[i], fl_len[i], 0);
+        if (kz_ver[i] == fl_ver[i]) continue;
+        v = fl_ver[i];
+        t = FlCopy(fl_text[i]);         // Edit may save again while he digs
+        why = KzBury(fl_name[i], t, StrLen(t), bd_kbuf);
+        kz_ver[i] = v;
+        if (why) MkSay(me, "could not bury %s: %s", fl_name[i], why, 0);
+        else {
+          bd_buried++;
+          MkSay(me, "buried %s in the khzana, %d bytes", fl_name[i], StrLen(t), 0);
+        }
+        Free(t);
       }
     }
-    if (bd_on) MkStat(me, "%d crossings; on Linux: zsend.py PORT --keep DIR", bd_n, 0, 0);
-    else MkStat(me, "rests; Carry(1); sends him again", 0, 0, 0);
+    if ((bd_on == 1 || (bd_on == 2 && kz_disk < 0)) && Idle > 3000) {
+      for (i = 0; i < fl_n; i++) {
+        if (fl_sent[i] == fl_ver[i]) continue;
+        fl_sent[i] = fl_ver[i];
+        BdSend(i);
+        bd_n++;
+        if (kz_disk < 0) MkSay(me, "carried %s across the sea, %d bytes", fl_name[i], fl_len[i], 0);
+      }
+    }
+    if (kz_disk >= 0) MkStat(me, "%d files in the khzana (disk %d), %d crossings", KzCount, kz_disk, bd_n);
+    else if (bd_on) MkStat(me, "no khzana; %d crossings to zsend.py --keep", bd_n, 0, 0);
+    else MkStat(me, "no khzana, and he rests; Carry(1);", 0, 0, 0);
   }
 }
 
@@ -571,9 +589,37 @@ U0 MkMimoun()
 // write down the kernel when it is born, one fingerprint per page of its
 // code and constants, sources of sys/ included, and read it again every ten
 // seconds. Programs have pointers: if one writes into the kernel, they know
-// where.
+// where. They keep the lineage of the files in the khzana too.
 
-I64 ch_h[160], ch_np = 0, ch_checks = 0, ch_bad = -1;
+I64 ch_h[160], ch_np = 0, ch_checks = 0, ch_bad = -1, ch_kz = 0, ch_kzdamaged = 0, ch_kzbad = -1, ch_kbuf = 0;
+
+// Every minute they read each file buried in the khzana again: its
+// fingerprint must be the one written in the directory. A file read while
+// Bouderbala buries it is read once more before anything is said.
+U0 ChKhzana(I64 me)
+{
+  I64 s, n = 0, bad = 0;
+  if (kz_disk < 0 || kz_busy) return;
+  if (!ch_kbuf) ch_kbuf = MAlloc(262144 + 512);
+  for (s = 0; s < 64; s++) {
+    if (!KzUsed(s)) continue;
+    if (KzRead(s, ch_kbuf) < 0) {
+      Sleep(500);
+      if (KzUsed(s) && KzRead(s, ch_kbuf) < 0) {
+        if (ch_kzbad != s) {
+          ch_kzbad = s;
+          MkSay(me, "%s is not as it was buried: the disk is damaged", KzEntry(s), 0, 0);
+          Sing("E3 D3 C3*");
+        }
+        bad++;
+        continue;
+      }
+    }
+    n++;
+  }
+  ch_kz = n;
+  ch_kzdamaged = bad;
+}
 
 I64 ChPage(I64 i)
 {
@@ -601,8 +647,11 @@ U0 MkChorfa()
         Sing("E3 D3 C3*");
       }
     }
+    if (ch_checks % 6 == 0) ChKhzana(me);
     ch_checks++;
-    if (ch_bad < 0) MkStat(me, "%d pages read %d times: the baraka is whole", ch_np, ch_checks, 0);
+    if (ch_bad < 0 && kz_disk >= 0 && ch_kzdamaged) MkStat(me, "kernel whole; khzana: %d files whole, %d DAMAGED", ch_kz, ch_kzdamaged, 0);
+    else if (ch_bad < 0 && kz_disk >= 0) MkStat(me, "%d kernel pages, %d buried files: the baraka is whole", ch_np, ch_kz, 0);
+    else if (ch_bad < 0) MkStat(me, "%d pages read %d times: the baraka is whole", ch_np, ch_checks, 0);
     else MkStat(me, "page %x was touched", KText(0) + ch_bad * 4096, 0, 0);
   }
 }
@@ -790,11 +839,11 @@ U0 Ftouh()
 
 Mlk("Chamharouch", &MkChamharouch, 6, "king and judge: raises the fallen", "D3 D3 A3*");
 Mlk("Jilali", &MkJilali, 15, "opens each thing at its hour", "D4 F4 G4 A4");
-Mlk("Bouderbala", &MkBouderbala, -1, "carries files across the sea", "G4 F4 G4 D4");
+Mlk("Bouderbala", &MkBouderbala, -1, "buries files in the khzana", "G4 F4 G4 D4");
 Mlk("Moussa", &MkMoussa, 9, "keeps the sea of memory", "A4 C5 A4 G4");
 Mlk("Hammou", &MkHammou, 12, "the knife: watches the hungry", "D4 D4 F4 D4");
 Mlk("Mimoun", &MkMimoun, 8, "keeps the night: the veil", "D3 F3 D3 C3");
-Mlk("Chorfa", &MkChorfa, 10, "keep the lineage of the kernel", "F4 G4 A4 C5");
+Mlk("Chorfa", &MkChorfa, 10, "keep the lineage: kernel, files", "F4 G4 A4 C5");
 Mlk("Mira", &MkMira, 14, "sings for everyone", "A4 C5 D5 C5");
 Mlk("Malika", &MkMalika, 13, "incense on the desktop", "C5 A4 G4 A4");
 Mlk("Aicha", &MkAicha, 3, "stirs Rand with your hands", "D5 C5 A4 F4*");
