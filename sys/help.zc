@@ -1,0 +1,202 @@
+// Help. Programs; lists what there is, About("Name"); tells what one program
+// is and which keys it takes. F1 opens the page of the program in front.
+U0 AbHead(U8 *name, U8 *what)
+{
+  Color(14, 0);
+  "%s", name;
+  Color(7, 0);
+  "  %s\n\n", what;
+}
+
+U0 Programs()
+{
+  Color(14, 0);
+  "Programs\n\n";
+  Color(15, 0);
+  "  The Moroccan night\n";
+  Color(7, 0);
+  "  Lila;      the night of the seven colours, decided by Bellman\n";
+  "  Knots;     eleven knots, undone by the Jones polynomial\n";
+  "  Salt;      a ring of salt against the jinn, by homology\n";
+  "  Talisman;  the magic square of a word, over finite fields\n";
+  "  Jadwal;    the table of a word, woven of knotted cord\n";
+  "  Hjab;      the paper of a word, folded into a surface\n";
+  Color(15, 0);
+  "  Places\n";
+  Color(7, 0);
+  "  Riad;      walk in a riad of Fes\n";
+  "  Mosque;    walk under the arcades\n";
+  "  Zellige;   star patterns, by Hankin's method\n";
+  "  Sky;       prayer times, qibla, moon and Hijri date\n";
+  Color(15, 0);
+  "  Stories and games\n";
+  Color(7, 0);
+  "  Hira;      the climb to the cave\n";
+  "  Ask;       write, and read a verse\n";
+  "  Ramadan;   catch dates and crescents\n";
+  Color(15, 0);
+  "  The machine\n";
+  Color(7, 0);
+  "  Top;       what is running, and how much\n";
+  "  Drift;     Z en force\n";
+  "  Jelbana;   POKER JELBANA flies past, with the Doppler effect\n";
+  "  Mandel;  Lines;  Bounce;  Paint;  Tune;  \"%%d\\n\", Fib(20);\n\n";
+  "About(\"Lila\"); tells more about one. F1 does it for the\n";
+  "program in front. Help; is about the language.\n";
+}
+
+U0 About(U8 *name)
+{
+  Program("About");
+  if (!StrCmp(name, "Lila")) {
+    AbHead(name, "the night of the seven colours");
+    "The Gnawa night calls the spirits one after the other, each\n";
+    "with its colour: Jilali, Bouderbala, Sidi Moussa, Bacha\n";
+    "Hammou, Sidi Mimoun, Lalla Aicha, the Chorfa, Lalla Mira.\n";
+    "Each is restless, listening or appeased. An act leads to the\n";
+    "next state by chance; dawn is worth 100, a broken trance\n";
+    "-100. The table is the solution of Bellman's equation: what\n";
+    "every state is worth and the best act there (its letter).\n";
+    "On the right, what each act is worth where you are.\n\n";
+    "  1 rhythm  2 jawi incense  3 veil  4 gift\n";
+    "  5 orange-flower water (calms a restless spirit)\n";
+    "  6 call the next spirit (a risk unless it is appeased)\n";
+    "  a  let the best play run the night    r  a new night\n";
+    "  v  solve again    m  music on or off    Esc  leave\n";
+  } else if (!StrCmp(name, "Knots")) {
+    AbHead(name, "the cord of eleven knots");
+    "\"And from the evil of the blowers in knots\" (113:4): knots\n";
+    "are the sorcery the Quran names. The tradition tells of\n";
+    "eleven knots tied against the Prophet by Labid ibn\n";
+    "al-A'sam, and of the eleven verses of the last two suras,\n";
+    "each of which loosened one. Here every knot is a closed\n";
+    "curve. Its Jones polynomial V(t) is computed from all the\n";
+    "ways of opening its crossings; a cord without a knot has\n";
+    "V(t) = 1. Pass the cord the other way at a crossing, and\n";
+    "again, until V(t) = 1: the knot is undone and its verse is\n";
+    "read. The fewest passes needed is the unknotting number.\n\n";
+    "  Left, Right  choose a crossing\n";
+    "  Space        pass the cord the other way there\n";
+    "  Enter        the next knot, once this one is undone\n";
+    "  r  the knot again    Esc  leave\n";
+  } else if (!StrCmp(name, "Salt")) {
+    AbHead(name, "a ring of salt against the jinn");
+    "The jinn does not cross salt or stone. The wall round the\n";
+    "sleeper has gaps; lay your grains so that the ring closes\n";
+    "before the jinn walks in. Cells that touch by a corner are\n";
+    "joined. On the right the salt and stone are counted as a\n";
+    "complex: corners, edges, squares; the ranks of the two\n";
+    "boundary matrices give b0, the pieces, and b1, the rings.\n";
+    "Two checks follow: V - E + F = b0 - b1, and b1 equal to the\n";
+    "number of rooms the outside cannot reach.\n\n";
+    "  Arrows  move the hand\n";
+    "  Space   lay a grain, or lift one of yours\n";
+    "  Enter   the next night, once the ring holds\n";
+    "  r  the night again    Esc  leave\n";
+  } else if (!StrCmp(name, "Talisman")) {
+    AbHead(name, "the magic square of a word");
+    "The letters of a word are numbers (the abjad). Their sum\n";
+    "becomes the constant of a square: every row, column and\n";
+    "both diagonals add up to it. Orders 4, 5, 7, 8 and 9 are\n";
+    "built over finite fields from two orthogonal Latin squares.\n\n";
+    "  Type a word as in Moroccan chat: m7md, nwr. 3 is ayn,\n";
+    "  7 is ha, 9 is qaf, 5 is kha. =786 gives the number itself.\n";
+    "  Backspace    erase\n";
+    "  Left, Right  the order of the square, 3 to 9\n";
+    "  Up, Down     eastern or western digits\n";
+    "  Esc          leave\n";
+  } else if (!StrCmp(name, "Jadwal")) {
+    AbHead(name, "the table of a word, woven");
+    "A jadwal is a grid with a number in every cell. Here the\n";
+    "grid is made of cord: a diamond round every cell, and where\n";
+    "two cells meet the cords cross, or turn back at a wall, as\n";
+    "the letters of the word decide. Each cord has its colour.\n";
+    "The determinant of the link comes from the Goeritz matrix;\n";
+    "for order 3 Kauffman's bracket is summed too, and its size\n";
+    "at A = e^(i pi/4) must be the same number. The determinant\n";
+    "is odd exactly when the whole table is one cord.\n\n";
+    "  Type a word as in Talisman: m7md, nwr, =786\n";
+    "  Left, Right  order 3 or 4\n";
+    "  Up, Down     the plain weave, or the word's\n";
+    "  Esc          leave\n";
+  } else if (!StrCmp(name, "Hjab")) {
+    AbHead(name, "the paper of a word, folded and sewn");
+    "A hjab is a paper written, folded with the writing inside\n";
+    "and sewn shut. Here the word decides how the sides of the\n";
+    "paper are sewn, two by two (same colour and letter; the\n";
+    "arrows must match). The result is always a closed surface:\n";
+    "a sphere, a torus, a Klein bottle... The program counts\n";
+    "corners, edges and face, writes the boundary maps d2 and\n";
+    "d1, and reads off the homology H0, H1, H2 and the name of\n";
+    "the surface. If H2 = 0 it has one side only.\n\n";
+    "  Type a word as in Talisman: m7md, nwr, =786\n";
+    "  Backspace  erase    Esc  leave\n";
+  } else if (!StrCmp(name, "Riad")) {
+    AbHead(name, "a riad of Fes");
+    "A courtyard house: zellige, carved plaster, a fountain.\n\n";
+    "  Up, Down     walk\n";
+    "  Left, Right  turn\n";
+    "  m  music on or off    q or Esc  leave\n";
+  } else if (!StrCmp(name, "Mosque")) {
+    AbHead(name, "under the arcades");
+    "  Up, Down     walk\n";
+    "  Left, Right  turn\n";
+    "  q or Esc     leave\n";
+  } else if (!StrCmp(name, "Zellige")) {
+    AbHead(name, "star patterns");
+    "Patterns drawn by Hankin's method: lines leave the middle\n";
+    "of every side of a tiling at a chosen angle and meet.\n\n";
+    "  Space     another pattern\n";
+    "  q or Esc  leave\n";
+  } else if (!StrCmp(name, "Sky")) {
+    AbHead(name, "the sky of a city, today");
+    "Prayer times, the direction of Mecca, the moon and the\n";
+    "Hijri date, computed from the machine's clock.\n\n";
+    "  Left, Right  another city\n";
+    "  +, -         the city's offset from UTC (summer time)\n";
+    "  q or Esc     leave\n";
+  } else if (!StrCmp(name, "Hira")) {
+    AbHead(name, "the climb to the cave");
+    "  Up     climb          Down   go back\n";
+    "  Space  jump a stone   Enter  at the cave: Ask\n";
+    "  q or Esc  leave\n";
+  } else if (!StrCmp(name, "Ask")) {
+    AbHead(name, "write, and read a verse");
+    "Write what is on your mind, then Enter: a verse is drawn,\n";
+    "the moment of each key deciding which.\n\n";
+    "  An empty line or Esc leaves.\n";
+  } else if (!StrCmp(name, "Ramadan")) {
+    AbHead(name, "catch dates and crescents");
+    "  Left, Right  move the plate\n";
+    "  r  again, when the game is over    q or Esc  leave\n";
+  } else if (!StrCmp(name, "Top")) {
+    AbHead(name, "what is running");
+    "  Up, Down  choose a task\n";
+    "  k         stop it\n";
+    "  q or Esc  leave\n";
+  } else if (!StrCmp(name, "Jelbana")) {
+    AbHead(name, "POKER JELBANA and the Doppler effect");
+    "The text, drawn with lines, flies past a listener at 0.55\n";
+    "times the speed of the waves. Every 120 ms it sends out a\n";
+    "wavefront: the circles crowd ahead of it and spread behind.\n";
+    "What is heard now left the text earlier (the gold mark);\n";
+    "its pitch is f0 c / (c + v), higher coming, lower going,\n";
+    "and the colour shifts the same way: blue, then red.\n\n";
+    "  m  sound on or off    Esc  leave\n";
+  } else if (!StrCmp(name, "Drift")) {
+    AbHead(name, "Z en force");
+    "  Any key leaves.\n";
+  } else if (!StrCmp(name, "Bounce")) {
+    AbHead(name, "a ball in a box");
+    "  Any key leaves.\n";
+  } else if (!StrCmp(name, "Paint")) {
+    AbHead(name, "draw with the mouse");
+    "  Hold the left button to draw. Any key leaves.\n";
+  } else if (!StrCmp(name, "Mandel") || !StrCmp(name, "Lines") || !StrCmp(name, "Tune")) {
+    AbHead(name, "a short demonstration");
+    "  It draws, or plays, and returns to the prompt.\n";
+  } else {
+    Programs;
+  }
+}
+
