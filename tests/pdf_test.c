@@ -174,6 +174,14 @@ int main(int argc, char **argv)
     refuse("tests/pdf/sealed.pdf", "encrypted");
     refuse("tests/pdf_test.c", "not a PDF");
     refuse("tests/pdf/cut.pdf", "");
+    /* Hostile files: a page tree whose nodes all point to the next one, eight
+     * times over (8^20 paths), forms that draw each other fifty times over,
+     * and a font named inside a form then used again after it. */
+    refuse("tests/pdf/loop.pdf", "no pages");
+    static const char *const storm[] = {"xxxxxxxxxx", 0};
+    expect("tests/pdf/storm.pdf", 1, storm);
+    static const char *const font[] = {"form", "page", 0};
+    expect("tests/pdf/form-font.pdf", 1, font);
     printf(failed ? "%d failed\n" : "all passed\n", failed);
     return failed != 0;
 }

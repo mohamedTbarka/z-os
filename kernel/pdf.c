@@ -46,7 +46,15 @@ static i64 slen(const char *s)
     return n;
 }
 
-static i64 fmul(i64 a, i64 b) { return a * b / FX; }
+/* a * b in fixed point, on 128 bits, held within +-2^62: a hostile
+ * file that multiplies matrices without end gets large numbers, not undefined
+ * behaviour. */
+static i64 fmul(i64 a, i64 b)
+{
+    __int128 r = (__int128)a * b >> 16;
+    const i64 big = (i64)1 << 62;
+    return r > big ? big : r < -big ? -big : (i64)r;
+}
 static i64 iabs(i64 a) { return a < 0 ? -a : a; }
 
 /* ---- buffers that grow ---- */
@@ -693,6 +701,7 @@ struct Pdf {
     Val root, info;
     Page *page;
     i64 npage, cappage;
+    i64 walked;                         /* nodes of the page tree visited: a tree that loops stops */
 };
 
 static int set_obj(Pdf *p, i64 num, const u8 *s, const u8 *e, int replace)
@@ -939,7 +948,7 @@ static void add_page(Pdf *p, const Val *dict, const Val *res)
 
 static void pages(Pdf *p, Val node, Val res, int depth)
 {
-    if (depth > 24 || p->npage >= 10000 || !resolve(p, &node) || node.t != V_DICT)
+    if (depth > 24 || p->npage >= 10000 || ++p->walked > 100000 || !resolve(p, &node) || node.t != V_DICT)
         return;
     Val r, kids;
     if (get(p, &node, "Resources", &r) && r.t == V_DICT)
@@ -1545,6 +1554,7 @@ typedef struct {
     i64 sizes[160];                     /* letters by size, in half points */
     int have;
     i64 lx, ly, lsize, ex, cur;
+    i64 forms;                          /* forms played: one drawn again and again stops */
 } Page_;
 
 static void line_end(Page_ *g)
@@ -1743,7 +1753,7 @@ static void xobject(Page_ *g, const Val *res, const Val *name, M ctm, int depth)
         image(g, get_int(g->pdf, &x, "Width", 0), get_int(g->pdf, &x, "Height", 0));
         return;
     }
-    if (!is_name(&sub, "Form") || depth > 6)
+    if (!is_name(&sub, "Form") || depth > 6 || ++g->forms > 500)
         return;
     Buf b = {0};
     if (!stream(g->pdf, &x, &b))
