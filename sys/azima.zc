@@ -395,8 +395,14 @@ U0 AzRead(U8 *name)
   U8 *q;
   Program("Azima");
   if (i < 0) { "No file %s. Files; lists them.\n", name; return; }
-  if (az_open && TaskState(az_task) != 3 && TaskProg(az_task) && !StrCmp(TaskProg(az_task), "Azima")) {
-    "Azima already recites %s: one conjuration at a time.\n", az_name;
+  // Another reader still at work? Not this task: when a reader's window is
+  // closed with its x or F4, the next task may be given the same slot.
+  if (az_open && az_task != TaskSelf && TaskState(az_task) != 3 && TaskProg(az_task) && !StrCmp(TaskProg(az_task), "Azima")) {
+    q = MAlloc(160);
+    StrPrint(q, 160, "Azima already recites %s: one conjuration at a time", az_name);
+    "%s.\n", q;
+    Say(q);
+    Free(q);
     return;
   }
   if (az_open) AzFree;                  // the last reader was closed without Esc
