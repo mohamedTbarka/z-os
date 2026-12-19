@@ -167,34 +167,6 @@ I64 FlSys(U8 *name)
   return start;
 }
 
-U0 Files()
-{
-  U8 *s = Source;
-  I64 i = 0, j;
-  Color(14, 0);
-  "Files in memory\n";
-  Color(7, 0);
-  if (!fl_n) "  none yet: Edit(\"hello\"); makes one\n";
-  for (i = 0; i < fl_n; i++) "  %-16s %d bytes\n", fl_name[i], fl_len[i];
-  Color(14, 0);
-  "\nSources of the programs Z starts with (Edit opens them)\n";
-  Color(7, 0);
-  i = 0;
-  j = 0;
-  while (s[i]) {
-    if (s[i] == '/' && s[i + 1] == '/' && s[i + 2] == ':' && s[i + 3] == ' ') {
-      "  ";
-      i += 4;
-      while (s[i] != '.' && s[i] != 10) { PutChar(s[i]); i++; }
-      j++;
-      if (j % 6 == 0) "\n";
-    }
-    while (s[i] && s[i] != 10) i++;
-    if (s[i]) i++;
-  }
-  "\n";
-}
-
 // Print a file, as it is: from Linux, tools/zsend.py --get fetches it.
 U0 Type(U8 *name)
 {
