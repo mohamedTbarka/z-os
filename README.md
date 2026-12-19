@@ -52,8 +52,8 @@ Programs to look at:
   refuses a disk that starts with a boot sector, Z's own or another
   system's. From then on, every file Edit saves is buried within two
   seconds and dug up at the next boot, and the Chorfa check each one's
-  fingerprint every minute. 64 files of 256 KiB at most; `Forget("x");`
-  removes one. In VMware: Settings, Add, Hard Disk, type IDE, a new disk
+  fingerprint every minute. 64 slots of 256 KiB, and a file takes up to
+  32 of them (8 MiB); `Forget("x");` removes one. In VMware: Settings, Add, Hard Disk, type IDE, a new disk
   of 1 GB. `make run` gives QEMU `khzana.img` (64 MiB, outside `build/`)
   as disk 1.
 

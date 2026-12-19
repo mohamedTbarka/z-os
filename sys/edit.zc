@@ -15,6 +15,7 @@ U8 *ed_b = 0;
 U8 *ed_e = 0;
 U8 *ed_f = 0;
 I64 fl_name[64], fl_text[64], fl_len[64], fl_ver[64], fl_n = 0, fl_disk = 0;   // fl_disk: a khzana keeps them   // fl_ver: one more at each save
+I64 fl_bin[64], fl_desk[64];            // fl_bin: not text (a PDF...)   fl_desk: its icon is on the desktop
 
 I64 EdLen() { return ed_cap - (ed_ge - ed_gs); }
 
@@ -92,6 +93,24 @@ I64 FlCopy(U8 *s)
   return t;
 }
 
+// A copy of file i, all fl_len bytes of it, zero ended: a PDF has zeros inside.
+I64 FlDup(I64 i)
+{
+  I64 n = fl_len[i], t = MAlloc(n + 1);
+  if (t) MemCpy(t, fl_text[i], n + 1);
+  return t;
+}
+
+// Not text: a zero in its first 4 KiB, or a PDF.
+I64 FlIsBin(U8 *p, I64 n)
+{
+  I64 i, m = n;
+  if (n >= 4 && p[0] == '%' && p[1] == 'P' && p[2] == 'D' && p[3] == 'F') return 1;
+  if (m > 4096) m = 4096;
+  for (i = 0; i < m; i++) if (!p[i]) return 1;
+  return 0;
+}
+
 // Keep a text under a name; the text becomes the file's own.
 U0 FlKeep(U8 *name, I64 text)
 {
@@ -106,6 +125,28 @@ U0 FlKeep(U8 *name, I64 text)
   if (fl_text[i]) Free(fl_text[i]);
   fl_text[i] = text;
   fl_len[i] = StrLen(text);
+  fl_bin[i] = 0;
+  fl_ver[i]++;
+}
+
+// Keep n bytes under a name, a new version of the file: data becomes the
+// file's own, and must have room for a zero after the n bytes.
+U0 FlKeepBin(U8 *name, U8 *data, I64 n, I64 desk)
+{
+  I64 i = FlFind(name);
+  if (i < 0) {
+    if (fl_n == 64) { Free(data); return; }
+    i = fl_n;
+    fl_n++;
+    fl_name[i] = FlCopy(name);
+    fl_text[i] = 0;
+  }
+  if (fl_text[i]) Free(fl_text[i]);
+  data[n] = 0;
+  fl_text[i] = data;
+  fl_len[i] = n;
+  fl_bin[i] = FlIsBin(data, n);
+  fl_desk[i] = desk;
   fl_ver[i]++;
 }
 
@@ -123,6 +164,8 @@ U0 FlPut(U8 *name, U8 *line)
     fl_text[i] = FlCopy("");
     fl_len[i] = 0;
     fl_ver[i] = 0;
+    fl_bin[i] = 0;
+    fl_desk[i] = 0;
   }
   if (!line) {
     Free(fl_text[i]);
@@ -172,6 +215,7 @@ U0 Type(U8 *name)
 {
   I64 i = FlFind(name);
   if (i < 0) { "no file %s\n", name; return; }
+  if (fl_bin[i]) { "%s is not text, %d bytes: Open(\"%s\"); opens it.\n", name, fl_len[i], name; return; }
   "%s", fl_text[i];
 }
 
@@ -179,6 +223,7 @@ I64 Run(U8 *name)
 {
   I64 i = FlFind(name);
   if (i < 0) { "no file %s\n", name; return -1; }
+  if (fl_bin[i]) { "%s is not text: it cannot run.\n", name; return -1; }
   if (Eval(fl_text[i])) { "%s\n", ErrMsg; return -1; }
   return 0;
 }
@@ -437,6 +482,8 @@ U0 Edit(U8 *name)
 {
   I64 i, k, n;
   Program("Edit");
+  i = FlFind(name);
+  if (i >= 0 && fl_bin[i]) { "%s is not text, %d bytes: Open(\"%s\"); opens it.\n", name, fl_len[i], name; return; }
   if (!ed_buf) {
     ed_buf = MAlloc(ed_cap);
     ed_b = ed_buf;

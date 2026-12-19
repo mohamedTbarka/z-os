@@ -10,10 +10,14 @@
 //   sector 1         "ZKHZANA1", then the number of slots and their size
 //   sectors 2 to 9   the directory: 64 entries of 64 bytes
 //                    name (31 characters and a zero), length, generation,
-//                    fingerprint (Hash), in use
-//   from sector 16   64 slots of 512 sectors: 256 KiB per file
-// A file is written first and its entry after, so that a cut in the middle
-// leaves the old entry, or a fingerprint that does not match.
+//                    fingerprint (Hash), and at 56: 1 for a file, with 256
+//                    added when its icon is on the desktop
+//   from sector 16   64 slots of 512 sectors, 256 KiB each
+// A file larger than a slot takes the slots that follow its own, up to 32 of
+// them (8 MiB): each of those has an entry that says 2 and, at 32, the slot
+// where the file begins. Its sectors follow each other on the disk.
+// A file is written first and its entries after, so that a cut in the middle
+// leaves the old entries, or a fingerprint that does not match.
 
 I64 kz_disk = -1, kz_dir = 0, kz_tbuf = 0, kz_busy = 0, kz_ver[64], fl_sent[64];   // kz_ver, fl_sent: per file of Edit
 kz_dir = MAlloc(4096);
@@ -37,7 +41,52 @@ I64 KzEntry(I64 slot) { return kz_dir + slot * 64; }
 I64 KzUsed(I64 slot)
 {
   U8 *e = KzEntry(slot);
-  return e[0] && KzGet(e, 56) == 1;
+  return e[0] && (KzGet(e, 56) & 255) == 1;
+}
+
+// Where the file that holds this slot begins, or -1 if the slot is free.
+I64 KzOwner(I64 slot)
+{
+  U8 *e = KzEntry(slot);
+  I64 k = KzGet(e, 56) & 255;
+  if (!e[0]) return 0 - 1;
+  if (k == 1) return slot;
+  if (k == 2) return KzGet(e, 32);
+  return 0 - 1;
+}
+
+I64 KzLen(I64 slot) { return KzGet(KzEntry(slot), 32); }
+I64 KzSlots(I64 slot) { I64 k = (KzLen(slot) + 262143) / 262144; if (k < 1) k = 1; return k; }
+I64 KzDesk(I64 slot) { return KzGet(KzEntry(slot), 56) >> 8 & 1; }
+
+// The first of k slots in a row that are free; with reuse, the slots of file
+// old count as free too. -1 if there are none.
+I64 KzRun(I64 k, I64 old, I64 reuse)
+{
+  I64 s, j, o;
+  for (s = 0; s + k <= 64; s++) {
+    for (j = 0; j < k; j++) {
+      o = KzOwner(s + j);
+      if (o >= 0 && !(reuse && o == old)) break;
+    }
+    if (j == k) return s;
+  }
+  return 0 - 1;
+}
+
+// Empty the entries of the file that begins at slot, in memory.
+U0 KzClear(I64 slot)
+{
+  I64 j, k = KzSlots(slot);
+  for (j = slot + k - 1; j >= slot; j--)
+    if (j < 64 && KzOwner(j) == slot) MemSet(KzEntry(j), 0, 64);
+}
+
+I64 KzUsedSlots()
+{
+  I64 s, n = 0;
+  for (s = 0; s < 64; s++) if (KzOwner(s) >= 0) n++;
+  return n;
 }
 
 I64 KzFind(U8 *name)
@@ -72,7 +121,7 @@ I64 KzIsKhzana(I64 d, U8 *b)
 }
 
 // A file into Edit's files, as it was on the disk: not a new save.
-U0 KzToMemory(U8 *name, I64 text)
+U0 KzToMemory(U8 *name, I64 text, I64 n, I64 desk)
 {
   I64 i;
   FlPut(name, 0);
@@ -80,60 +129,96 @@ U0 KzToMemory(U8 *name, I64 text)
   if (i < 0) { Free(text); return; }
   Free(fl_text[i]);
   fl_text[i] = text;
-  fl_len[i] = StrLen(text);
+  fl_len[i] = n;
+  fl_bin[i] = FlIsBin(text, n);
+  fl_desk[i] = desk;
   kz_ver[i] = fl_ver[i];
   fl_sent[i] = fl_ver[i];
 }
 
-// Read a slot into buf, zero ended; its length, or -1 if the disk refused,
-// -2 if the fingerprint does not match.
-I64 KzRead(I64 slot, U8 *buf)
+// Read a file into buf, which has room for all its sectors and one byte
+// more; zero ended. Its length, or -1 if the disk refused, -2 if the
+// fingerprint does not match. Gently: a piece at a time, with rests between,
+// so that nothing else stops while a large file is read.
+I64 KzRead2(I64 slot, U8 *buf, I64 gently)
 {
   U8 *e = KzEntry(slot);
-  I64 n = KzGet(e, 32), secs = (n + 511) / 512;
-  if (n < 0 || n > 262144) return -2;
-  if (secs && DiskRead(kz_disk, 16 + slot * 512, buf, secs)) return -1;
+  I64 n = KzGet(e, 32), secs = (n + 511) / 512, at = 0, c;
+  if (n < 0 || slot + KzSlots(slot) > 64) return -2;
+  while (at < secs) {
+    c = secs - at;
+    if (c > 256) c = 256;
+    if (DiskRead(kz_disk, 16 + slot * 512 + at, buf + at * 512, c)) return -1;
+    at += c;
+    if (gently && at < secs) Sleep(5);
+  }
   buf[n] = 0;
   if (Hash(buf, n) != KzGet(e, 48)) return -2;
   return n;
 }
 
-// Bury a text under a name, using buf (256 KiB and a sector) to write from.
-// 0, or a message saying why not.
-I64 KzBury2(U8 *name, U8 *text, I64 n, U8 *buf)
+I64 KzRead(I64 slot, U8 *buf) { return KzRead2(slot, buf, 0); }
+
+// A file read into memory it takes for itself, or 0: kz_n then says why
+// (-1 the disk refused, -2 the fingerprint, -3 no memory).
+I64 kz_n = 0;
+I64 KzLoad(I64 slot, I64 gently)
 {
-  I64 s = KzFind(name), secs = (n + 511) / 512, g = 0;
+  I64 b = MAlloc(KzSlots(slot) * 262144 + 1);
+  if (!b) { kz_n = 0 - 3; return 0; }
+  kz_n = KzRead2(slot, b, gently);
+  if (kz_n < 0) { Free(b); return 0; }
+  return b;
+}
+
+// Bury n bytes under a name; desk: its icon is on the desktop. 0, or a
+// message saying why not. The new copy goes to free slots when there are
+// any, so that the old one stays whole until the directory says otherwise.
+I64 KzBury2(U8 *name, U8 *text, I64 n, I64 desk)
+{
+  I64 old = KzFind(name), k = (n + 262143) / 262144, secs = (n + 511) / 512, g = 0, s, j, b, why = 0;
   U8 *e;
   if (kz_disk < 0) return "no khzana";
   if (StrLen(name) > 31) return "the name is longer than 31 letters";
-  if (n > 262144) return "larger than 256 KiB";
-  if (s < 0) {
-    for (s = 0; s < 64; s++) if (!KzUsed(s)) break;
-    if (s == 64) return "the khzana is full: 64 files";
-  } else {
-    g = KzGet(KzEntry(s), 40);
+  if (k < 1) k = 1;
+  if (k > 32) return "larger than 8 MiB";
+  if (old >= 0) g = KzGet(KzEntry(old), 40);
+  s = KzRun(k, old, 0);
+  if (s < 0) s = KzRun(k, old, 1);
+  if (s < 0) return "no room left in the khzana (Khzana; Forget)";
+  b = MAlloc(secs * 512 + 1);
+  if (!b) return "no memory to write from";
+  MemCpy(b, text, n);
+  MemSet(b + n, 0, secs * 512 - n + 1);
+  if (secs && DiskWrite(kz_disk, 16 + s * 512, b, secs)) why = "the disk refused to write";
+  else if (secs && (DiskRead(kz_disk, 16 + s * 512, b, secs) || Hash(b, n) != Hash(text, n)))
+    why = "the disk did not keep what was written";
+  Free(b);
+  if (why) return why;
+  if (old >= 0) KzClear(old);
+  for (j = 1; j < k; j++) {
+    e = KzEntry(s + j);
+    MemSet(e, 0, 64);
+    e[0] = '+';
+    KzPut(e, 32, s);
+    KzPut(e, 56, 2);
   }
-  MemCpy(buf, text, n);
-  MemSet(buf + n, 0, secs * 512 - n + 1);
-  if (secs && DiskWrite(kz_disk, 16 + s * 512, buf, secs)) return "the disk refused to write";
-  if (secs && (DiskRead(kz_disk, 16 + s * 512, buf, secs) || Hash(buf, n) != Hash(text, n)))
-    return "the disk did not keep what was written";
   e = KzEntry(s);
   MemSet(e, 0, 64);
   MemCpy(e, name, StrLen(name));
   KzPut(e, 32, n);
   KzPut(e, 40, g + 1);
   KzPut(e, 48, Hash(text, n));
-  KzPut(e, 56, 1);
-  if (KzWriteEntry(s)) return "the disk refused to write";
+  KzPut(e, 56, 1 + desk * 256);
+  if (DiskWrite(kz_disk, 2, kz_dir, 8)) return "the disk refused to write";
   return 0;
 }
 
-I64 KzBury(U8 *name, U8 *text, I64 n, U8 *buf)
+I64 KzBury(U8 *name, U8 *text, I64 n, I64 desk)
 {
   I64 r;
   kz_busy = 1;                          // the Chorfa do not read while a file goes down
-  r = KzBury2(name, text, n, buf);
+  r = KzBury2(name, text, n, desk);
   kz_busy = 0;
   return r;
 }
@@ -160,11 +245,10 @@ U0 KzOpen()
   }
   for (s = 0; s < 64; s++) {
     if (!KzUsed(s)) continue;
-    n = KzRead(s, kz_tbuf);
-    if (n < 0) { bad++; "  %s is damaged on the disk: left there.\n", KzEntry(s); continue; }
-    t = MAlloc(n + 1);
-    MemCpy(t, kz_tbuf, n + 1);
-    KzToMemory(KzEntry(s), t);
+    t = KzLoad(s, 0);
+    if (!t) { bad++; "  %s is damaged on the disk: left there.\n", KzEntry(s); continue; }
+    n = kz_n;
+    KzToMemory(KzEntry(s), t, n, KzDesk(s));
     got++;
   }
   "The khzana is open on disk %d: %d files dug up", kz_disk, got;
@@ -247,11 +331,14 @@ U0 Khzana()
   for (s = 0; s < 64; s++) {
     if (!KzUsed(s)) continue;
     e = KzEntry(s);
-    "  %-24s %7d bytes   generation %d\n", e, KzGet(e, 32), KzGet(e, 40);
+    "  %-24s %7d bytes   generation %d", e, KzGet(e, 32), KzGet(e, 40);
+    if (KzSlots(s) > 1) "   %d slots", KzSlots(s);
+    "\n";
     n++;
   }
   if (!n) "  nothing buried yet: Edit(\"hello\"); and Ctrl+S\n";
-  "\n%d of 64 slots, 256 KiB each.  Forget(\"name\"); removes one.\n", n;
+  "\n%d files in %d of 64 slots, 256 KiB each; a file takes up to 32.\n", n, KzUsedSlots;
+  "Forget(\"name\"); removes one.\n";
 }
 
 // Every file: in memory, and where it stands with the khzana.
@@ -313,9 +400,8 @@ U0 Forget(U8 *name)
   U8 *e;
   if (i < 0 && s < 0) { "No file %s.\n", name; return; }
   if (s >= 0) {
-    e = KzEntry(s);
-    MemSet(e, 0, 64);
-    if (KzWriteEntry(s)) "The disk refused to write.\n";
+    KzClear(s);
+    if (DiskWrite(kz_disk, 2, kz_dir, 8)) "The disk refused to write.\n";
   }
   if (i >= 0) {
     Free(fl_name[i]);
@@ -325,6 +411,8 @@ U0 Forget(U8 *name)
       fl_text[k] = fl_text[k + 1];
       fl_len[k] = fl_len[k + 1];
       fl_ver[k] = fl_ver[k + 1];
+      fl_bin[k] = fl_bin[k + 1];
+      fl_desk[k] = fl_desk[k + 1];
       kz_ver[k] = kz_ver[k + 1];
       fl_sent[k] = fl_sent[k + 1];
     }
