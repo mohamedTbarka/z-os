@@ -57,6 +57,27 @@ Programs to look at:
   of 1 GB. `make run` gives QEMU `khzana.img` (64 MiB, outside `build/`)
   as disk 1.
 
+- `Azima("doc.pdf");` reads a PDF, as a conjuration. An *'azima* is the
+  formula that calls a spirit and binds it to answer: Azima weighs the
+  title of the document in the abjad, draws the circle, the eight lines and
+  the square of its number (Buduh when the square will not close), names
+  the king of the day, and one of the mlouk answers. It recites the pages
+  in its colour, headings in gold and pictures as seals, until Esc
+  releases it. The text comes from `kernel/pdf.c`: the objects of the
+  file, its compressed streams (inflate is written there too), its fonts
+  and their maps to Unicode, and each page played far enough to know
+  where every letter falls. Accents show, since Z now loads the whole
+  8x8 font of the video ROM, code page 437. Arrows, PgUp, PgDn: lines,
+  screens, pages; `G` goes to a page, `F` finds words, accents or not.
+  A scan with no text layer has nothing to recite.
+
+- Files from Windows or Linux land on the desktop. Bouderbala listens on
+  the second serial port; what arrives there becomes an icon, a sealed
+  scroll for a PDF and a sheet for a text, and is buried in the khzana.
+  A double click opens it, in Azima or Edit; `Open("x");` does the same,
+  `Desk("x");` puts an icon on the desktop or takes it away. Texts in
+  UTF-8 get their accents in Z's letters. See "Files from outside" below.
+
 - `Mlouk;` shows the daemons of Z, named after the spirits of the Gnawa
   lila. Each one is a task without a window, started at boot, with one job
   for the whole system that follows its nature in the tradition. Its
@@ -67,13 +88,13 @@ Programs to look at:
   |---|---|---|
   | Chamharouch | king and judge of the djinn | supervisor: brings back a daemon that falls after 1, 4, then 9 s, and banishes it at the fourth fall in a minute |
   | Jilali | white, opens the lila | opens things at their hour: `At("23:00", "Lila;");`, `In(60, "Sky;");`, `Jobs;` |
-  | Bouderbala | the patched cloak | buries each file saved with Edit in the khzana, on disk, and digs them all up at boot; without a disk, sends them to Linux piece by piece over the serial port, where `tools/zsend.py PORT --keep DIR` writes them down |
+  | Bouderbala | the patched cloak | buries each file saved with Edit in the khzana, on disk, and digs them all up at boot; without a disk, sends them to Linux piece by piece over the serial port, where `tools/zsend.py PORT --keep DIR` writes them down; takes in the files sent to the second serial port and lays them on the desktop |
   | Moussa | blue, the sea | walks the heap every 2 s: a program that writes past its `MAlloc` breaks the next header, and he says where |
   | Hammou | red, the knife | names a window that eats over 90% of the processor for 20 s; with `Knife(1);`, cuts it after a minute |
   | Mimoun | black | a night veil when nobody has typed for a while (`Night(60);`); a key lifts it and does nothing else |
   | Chorfa | green, the lineage | a fingerprint of every page of the kernel's code and constants, read again every 10 s, and of every file in the khzana, read again every minute |
   | Mira | yellow, joy | plays music for everyone: `Sing("D4 F4 G4 A4*");`, `Quiet(1);` |
-  | Malika | violet, perfume | an incense burner on the desktop; the smoke takes the colour of whoever spoke last |
+  | Malika | violet, perfume | an incense burner on the desktop; the smoke takes the colour of whoever spoke last. She keeps the icons of the desktop: a click chooses, a double click opens |
   | Aicha | the river | stirs `Rand` with the clock cycle counter at each key and mouse move, so it is no longer the same at every boot |
 
   `Release("Mira");` dismisses one and `Summon("Mira");` calls it back.
@@ -231,6 +252,35 @@ virtual machine". Then, on the Linux machine (in the group `dialout`):
 A terminal must be the window in front in Z. Lines go one at a time, each
 waiting for the prompt, and sending stops at the first error with the
 message Z gave.
+
+## Files from outside
+
+The second serial port of Z (COM2) carries files, not keys. Bouderbala
+takes in what comes there, a part of 8 KiB at a time, each checked with
+its fingerprint and asked again if it arrived damaged, and the file lands
+on the desktop: 8 MiB at most, a name of 31 letters (accents and spaces
+become `_`).
+
+From Windows, without administrator rights: in the settings of the
+virtual machine of Z, Add, Serial Port, "Use named pipe", `\\.\pipe\zwin`,
+"This end is the server", "The other end is an application", "Connect at
+power on". Copy `tools/windows/` to Windows and run once
+
+    powershell -ExecutionPolicy Bypass -File install.ps1
+
+It puts `z-send.ps1` in `%LOCALAPPDATA%\Z`, "Z (VMware)" in the Send to menu
+of the Explorer, and "Send to Z" on the desktop to drop files on; all in
+your own profile. `uninstall.ps1` takes them away.
+
+Where the administrator of the machine forbids scripts, give the pipe to
+the Linux machine instead: on it, a second serial port with the same pipe,
+"This end is the client", "The other end is a virtual machine" (and on Z,
+"The other end is a virtual machine"). Then, on Linux:
+
+    tools/zput.py /dev/ttyS1 notes.pdf lettre.txt
+
+In QEMU, `make live` puts COM2 on `build/serial2.sock`, and
+`make put F=notes.pdf` sends a file there.
 ## Windows
 
 | Action | How |
@@ -268,7 +318,8 @@ How it works:
 | `boot/boot.asm` | Boot sector: loads stage 2 and the kernel from disk |
 | `boot/stage2.asm` | Memory map, font, video mode, page tables, switch to long mode |
 | `kernel/entry.asm` | Kernel entry; embeds the ZC programs of `sys/` |
-| `kernel/hw.c` | Interrupts, timer, keyboard, mouse, serial port, PC speaker |
+| `kernel/hw.c` | Interrupts, timer, keyboard, mouse, serial ports, PC speaker |
+| `kernel/pdf.c` | The text of PDF files: objects, inflate, fonts, pages |
 | `kernel/gfx.c` | Drawing into a frame: pixels, lines, circles, characters |
 | `kernel/task.c` | Tasks, switching between them, and each window's text |
 | `kernel/win.c` | The window manager |
@@ -279,6 +330,9 @@ How it works:
 | `kernel/tex.c` | Textures stretched over walls and floors |
 | `sys/*.zc` | Programs written in ZC, compiled when Z starts; `boot.zc` comes last |
 | `tools/zsend.py` | Sends `.zc` files to a running Z over its serial port |
+| `tools/zput.py` | Puts files on the desktop of a running Z, over its second serial port |
+| `tools/windows/` | The same from Windows: `z-send.ps1`, and `install.ps1` for the Send to menu |
+| `tests/` | The compiler and the PDF reader as Linux programs (`make test`), and the boot test |
 | `tools/vscode-zc/` | Syntax colouring and snippets for `.zc` files in VS Code; see its README |
 | `tools/mkiso.py` | Wraps the boot image in a CD image |
 
