@@ -159,6 +159,12 @@ __attribute__((noreturn)) void wm_draw_abort(const char *why);
 #define KEY_DOWN 0x81
 #define KEY_LEFT 0x82
 #define KEY_RIGHT 0x83
+#define KEY_HOME 0x84
+#define KEY_END 0x85
+#define KEY_PGUP 0x86
+#define KEY_PGDN 0x87
+#define KEY_DEL 0x88
+#define KEY_F5 0x8A                     /* F5 to F10: 0x8A to 0x8F */
 
 extern volatile u64 ticks;          /* milliseconds since boot */
 extern volatile u8 attention;       /* set every 10 ms and on Ctrl+C */

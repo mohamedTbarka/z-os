@@ -135,6 +135,16 @@ static void scancode(u8 sc)
             key_post(KEY_LEFT);
         else if (down && sc == 0x4D)
             key_post(KEY_RIGHT);
+        else if (down && sc == 0x47)
+            key_post(KEY_HOME);
+        else if (down && sc == 0x4F)
+            key_post(KEY_END);
+        else if (down && sc == 0x49)
+            key_post(KEY_PGUP);
+        else if (down && sc == 0x51)
+            key_post(KEY_PGDN);
+        else if (down && sc == 0x53)
+            key_post(KEY_DEL);
         else if (down && sc == 0x1C)
             key_post('\n');
         else if (down && sc == 0x35)
@@ -161,7 +171,10 @@ static void scancode(u8 sc)
         hotkey = sc;
         return;
     }
-
+    if (sc >= 0x3F && sc <= 0x44) {     /* F5-F10 go to the program */
+        key_post(KEY_F5 + sc - 0x3F);
+        return;
+    }
     char c = altgr ? map_altgr[layout][sc] : shift ? map_shift[layout][sc] : map_base[layout][sc];
     if (caps) {
         if (c >= 'a' && c <= 'z')
@@ -172,6 +185,8 @@ static void scancode(u8 sc)
     if (ctrl && (c == 'c' || c == 'C')) {
         key_break();
         c = 3;
+    } else if (ctrl && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
+        c &= 0x1F;                      /* Ctrl+S is 19, as on any terminal */
     }
     if (c)
         key_post(c);
