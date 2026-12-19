@@ -39,6 +39,18 @@ __attribute__((noinline)) static long t_aligned(void)
     return (uintptr_t)__builtin_frame_address(0) % 16 == 0;
 }
 
+/* The loop hook: counts its calls, and returns into the loop. */
+static volatile unsigned char flag = 1;
+static long hooked;
+static void t_hook(void) { hooked++; }
+static long t_hooked(void) { return hooked; }
+
+/* Compiles and runs more code from inside a running statement. */
+static long t_nested(void)
+{
+    return zc_eval("I64 Twice(I64 n) { return 2 * n; } \"nested \";");
+}
+
 static const struct {
     const char *src;
     const char *want;       /* NULL: a compile error is expected */
@@ -78,6 +90,9 @@ static const struct {
     {"I64 **pp; I64 *p; I64 v = 4; p = &v; pp = &p; **pp = 9; \"%d %d\\n\", v, 0x7FFFFFFFFFFFFFFF;", "9 9223372036854775807\n", 0},
     {"{ I64 t = 2; \"%d\\n\", t * 21; }", "42\n", 0},
     {"\"%5d|%05d|%x|%X|%5s|%%\\n\", 42, -42, 255, 255, \"ab\";", "   42|-0042|ff|FF|   ab|%\n", 0},
+    {"I64 Seven() { return 7; } I64 f = &Seven; \"%d %d\\n\", f != 0, f == &Seven;", "1 1\n", 0},
+    {"I64 i; for (i = 0; i < 5; i++) { } \"%d %d\\n\", i, Hooked;", "5 6\n", 0},
+    {"I64 x = 3; Nested; \"%d %d\\n\", x, Twice(x);", "nested 3 6\n", 0},
     {"\"a\\n\"; \"b\\n\"; Nope(1);", 0, "undefined name 'Nope'"},
     {"I64 x = ;", 0, "unexpected"},
     {"\n\nI64 F(I64 a) { return a }", 0, "line 3: expected ';'"},
@@ -104,6 +119,10 @@ int main(void)
         zc_def("StrLen", t_strlen, 1);
         zc_def("Sum6", t_sum6, 6);
         zc_def("Aligned", t_aligned, 0);
+        zc_def("Hooked", t_hooked, 0);
+        zc_def("Nested", t_nested, 0);
+        zc_guard(&flag, t_hook, 0, 0);
+        hooked = 0;
         outlen = 0;
         out[0] = 0;
 

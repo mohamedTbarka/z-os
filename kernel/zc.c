@@ -15,7 +15,7 @@ typedef unsigned int u32;
 
 #define NAME_MAX 32
 #define STR_MAX 512
-#define MAX_SYMS 512
+#define MAX_SYMS 1024
 #define MAX_LOCALS 64
 #define MAX_LOOPS 16
 #define MAX_BREAKS 64
@@ -70,13 +70,12 @@ static struct {
     u8 *brk[MAX_BREAKS];
     int nbrk;
 
-    u8 *thunk;          /* top-level statement being run, if any */
     u8 *save_cp, *save_dp;
     int save_nsyms;
 
     volatile u8 *brk_flag;
     void (*on_break)(void);
-    u64 stack_limit;
+    const u64 *stack_limit;
     void (*on_overflow)(void);
 
     void *jb[5];
@@ -441,7 +440,6 @@ static V rv(V v)
     return v;
 }
 
-/* Call a hook that never returns. */
 static void call_hook(void (*hook)(void))
 {
     E(0x49, 0xBB);                      /* mov r11, hook */
@@ -464,9 +462,9 @@ static void check_stack(void)
 {
     if (!Z.stack_limit)
         return;
-    E(0x49, 0xBB);                      /* mov r11, limit */
-    e8(Z.stack_limit);
-    E(0x4C, 0x39, 0xDC);                /* cmp rsp, r11 */
+    E(0x49, 0xBB);                      /* mov r11, &limit */
+    e8((u64)Z.stack_limit);
+    E(0x49, 0x3B, 0x23);                /* cmp rsp, [r11] */
     E(0x77, 0x0D);                      /* ja over the call */
     call_hook(Z.on_overflow);
 }
@@ -727,6 +725,14 @@ static V unary(void)
         return (V){v.type - TY_PTR, 1};
     case '&':
         next();
+        if (Z.tok == T_ID) {            /* &Function is its address, as a number */
+            Sym *f = find(Z.id);
+            if (f && f->kind == S_FUNC) {
+                imm(f->addr);
+                next();
+                return (V){TY_I64, 0};
+            }
+        }
         v = unary();
         if (!v.lv)
             fail("cannot take the address of that", 0);
@@ -1241,6 +1247,12 @@ static void function(void)
     Z.in_func = 0;
 }
 
+static void copy(void *d, const void *s, int n)
+{
+    for (int i = 0; i < n; i++)
+        ((char *)d)[i] = ((const char *)s)[i];
+}
+
 static void toplevel(void)
 {
     if (is_type(Z.tok)) {
@@ -1267,13 +1279,43 @@ static void toplevel(void)
     /* Wrap the statement in a throwaway function and run it now. */
     u8 *start = Z.cp;
     begin_code();
-    Z.thunk = start;
     u8 *frame_at = prologue();
     stmt();
     finish(frame_at);
+    u8 *end = Z.cp;
+
+    /* While it runs, another task may compile: keep our place in the source. */
+    struct {
+        const char *src;
+        int line, tok, slen;
+        i64 num;
+        char str[STR_MAX], id[NAME_MAX];
+        void *jb[5];
+    } keep;
+    keep.src = Z.src;
+    keep.line = Z.line;
+    keep.tok = Z.tok;
+    keep.slen = Z.slen;
+    keep.num = Z.num;
+    copy(keep.str, Z.str, sizeof keep.str);
+    copy(keep.id, Z.id, sizeof keep.id);
+    copy(keep.jb, Z.jb, sizeof keep.jb);
+
     ((void (*)(void))start)();
-    Z.cp = start;
-    Z.thunk = 0;
+
+    Z.src = keep.src;
+    Z.line = keep.line;
+    Z.tok = keep.tok;
+    Z.slen = keep.slen;
+    Z.num = keep.num;
+    copy(Z.str, keep.str, sizeof keep.str);
+    copy(Z.id, keep.id, sizeof keep.id);
+    copy(Z.jb, keep.jb, sizeof keep.jb);
+    Z.in_func = 0;
+
+    /* Throw the statement away, unless something was compiled after it. */
+    if (Z.cp == end)
+        Z.cp = start;
 }
 
 /* ---- public interface ---- */
@@ -1285,7 +1327,6 @@ void zc_init(void *code, long code_size, void *data, long data_size)
     Z.dp = data;
     Z.data_end = Z.dp + data_size;
     Z.nsyms = 0;
-    Z.thunk = 0;
     Z.brk_flag = 0;
     Z.stack_limit = 0;
     Z.err[0] = 0;
@@ -1305,19 +1346,16 @@ void zc_def(const char *name, void *fn, int nargs)
 }
 
 void zc_guard(volatile unsigned char *break_flag, void (*on_break)(void),
-              void *stack_limit, void (*on_overflow)(void))
+              const unsigned long *stack_limit, void (*on_overflow)(void))
 {
     Z.brk_flag = break_flag;
     Z.on_break = on_break;
-    Z.stack_limit = (u64)stack_limit;
+    Z.stack_limit = stack_limit;
     Z.on_overflow = on_overflow;
 }
 
 int zc_eval(const char *src)
 {
-    if (Z.thunk)                        /* the last run was interrupted */
-        Z.cp = Z.thunk;
-    Z.thunk = 0;
     Z.save_cp = Z.cp;
     Z.save_dp = Z.dp;
     Z.save_nsyms = Z.nsyms;
@@ -1330,7 +1368,6 @@ int zc_eval(const char *src)
         Z.cp = Z.save_cp;
         Z.dp = Z.save_dp;
         Z.nsyms = Z.save_nsyms;
-        Z.thunk = 0;
         Z.in_func = 0;
         return -1;
     }
