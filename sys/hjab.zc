@@ -1,0 +1,269 @@
+// Hjab: the paper of a word, folded and sewn.
+//
+// A hjab is a paper that is written, folded with the writing inside, sewn
+// shut and worn. Here the paper is a polygon and the word decides how its
+// sides are sewn together, two by two, each with a direction. Whatever the
+// sewing, the result is a closed surface, and the classification theorem
+// says which: a sphere, a torus with some number of holes, or a sphere with
+// crosscaps (the projective plane, the Klein bottle, ...).
+//
+// The sewn paper is a complex with one face, one edge for each pair of
+// sides, and as many vertices as classes of corners. d2 sends the face to
+// the sum of its sides, d1 an edge to its head minus its tail. From them:
+//     H0 = Z,   H1 = Z^b1 (+ Z/2 if a side is sewn to itself the same way
+//     round, which gives a 2 in d2),   H2 = Z if d2 = 0, else 0.
+// V - E + F must equal b0 - b1 + b2. If H2 = 0 the surface has one side
+// only: what is written within is also without.
+I64 hj_n = 2, hj_lab[8], hj_exp[8], hj_cls[8], hj_p[8], hj_V = 1, hj_chi = 0, hj_or = 1, hj_r1 = 0, hj_r2 = 0;
+I64 hj_b1 = 0, hj_b2 = 0, hj_d2[4], hj_m[32], hj_t = 0, hj_ch = 0, hj_name = "";
+
+I64 HjFind(I64 x)
+{
+  while (hj_p[x] != x) x = hj_p[x];
+  return x;
+}
+
+// The rank of the V x n matrix hj_m, modulo a large prime.
+I64 HjRank(I64 rows, I64 cols)
+{
+  I64 P = 1000003, r = 0, c, i, j, a, b;
+  for (c = 0; c < cols && r < rows; c++) {
+    i = r;
+    while (i < rows && !(hj_m[i * cols + c] % P)) i++;
+    if (i == rows) continue;
+    for (j = 0; j < cols; j++) { a = hj_m[i * cols + j]; hj_m[i * cols + j] = hj_m[r * cols + j]; hj_m[r * cols + j] = a; }
+    a = hj_m[r * cols + c];
+    for (i = r + 1; i < rows; i++) {
+      b = hj_m[i * cols + c];
+      for (j = 0; j < cols; j++) hj_m[i * cols + j] = (hj_m[i * cols + j] * a - hj_m[r * cols + j] * b) % P;
+    }
+    r++;
+  }
+  return r;
+}
+
+U0 HjBuild()
+{
+  I64 n, sides, i, j, k, t, head, tail, crosscaps;
+  jd_seed = tl_sum * 7919 + 29;
+  for (i = 0; i < tl_len; i++) jd_seed = (jd_seed * 31 + tl_in[i]) % 2147483648;
+  n = 2 + JdRnd % 3;
+  hj_n = n;
+  sides = 2 * n;
+  // Every side gets a letter, each letter twice, in an order and with
+  // directions the word decides.
+  for (i = 0; i < sides; i++) { hj_lab[i] = i / 2; hj_exp[i] = 1; if (JdRnd % 2) hj_exp[i] = -1; }
+  for (i = sides - 1; i > 0; i--) {
+    j = JdRnd % (i + 1);
+    t = hj_lab[i]; hj_lab[i] = hj_lab[j]; hj_lab[j] = t;
+  }
+  // Rename so that the letters appear in order: a first, then b...
+  for (i = 0; i < 8; i++) hj_p[i] = -1;
+  k = 0;
+  for (i = 0; i < sides; i++) {
+    if (hj_p[hj_lab[i]] < 0) { hj_p[hj_lab[i]] = k; k++; }
+  }
+  for (i = 0; i < sides; i++) hj_lab[i] = hj_p[hj_lab[i]];
+
+  // Corner i is where side i starts and side i - 1 ends. Sewing two sides
+  // joins their tails and joins their heads.
+  for (i = 0; i < sides; i++) hj_p[i] = i;
+  for (i = 0; i < sides; i++)
+    for (j = i + 1; j < sides; j++) {
+      if (hj_lab[i] != hj_lab[j]) continue;
+      if (hj_exp[i] == hj_exp[j]) { hj_p[HjFind(i)] = HjFind(j); hj_p[HjFind((i + 1) % sides)] = HjFind((j + 1) % sides); }
+      else { hj_p[HjFind(i)] = HjFind((j + 1) % sides); hj_p[HjFind((i + 1) % sides)] = HjFind(j); }
+    }
+  hj_V = 0;
+  for (i = 0; i < sides; i++) hj_cls[i] = -1;
+  for (i = 0; i < sides; i++)
+    if (hj_cls[HjFind(i)] < 0) { hj_cls[HjFind(i)] = hj_V; hj_V++; }
+  for (i = 0; i < sides; i++) hj_cls[i] = hj_cls[HjFind(i)];
+
+  // d2: how many times, with sign, each edge is in the rim of the face.
+  // d1: an edge goes to its head minus its tail.
+  for (i = 0; i < 4; i++) hj_d2[i] = 0;
+  for (i = 0; i < 32; i++) hj_m[i] = 0;
+  hj_or = 1;
+  hj_r2 = 0;
+  for (i = 0; i < sides; i++) hj_d2[hj_lab[i]] += hj_exp[i];
+  for (i = 0; i < n; i++)
+    if (hj_d2[i]) { hj_or = 0; hj_r2 = 1; }
+  for (i = 0; i < sides; i++) {
+    tail = hj_cls[i];
+    head = hj_cls[(i + 1) % sides];
+    if (hj_exp[i] < 0) { t = tail; tail = head; head = t; }
+    hj_m[head * n + hj_lab[i]] = 0;
+    hj_m[tail * n + hj_lab[i]] = 0;
+    hj_m[head * n + hj_lab[i]] += 1;
+    hj_m[tail * n + hj_lab[i]] -= 1;
+  }
+  hj_r1 = HjRank(hj_V, n);
+  hj_b1 = n - hj_r1 - hj_r2;
+  hj_b2 = 1 - hj_r2;
+  hj_chi = hj_V - n + 1;
+  crosscaps = 2 - hj_chi;
+  if (hj_chi == 2) hj_name = "a sphere";
+  else if (hj_or && hj_chi == 0) hj_name = "a torus";
+  else if (hj_or && hj_chi == -2) hj_name = "a torus with two holes";
+  else if (hj_or) hj_name = "a torus with three holes";
+  else if (crosscaps == 1) hj_name = "a projective plane";
+  else if (crosscaps == 2) hj_name = "a Klein bottle";
+  else if (crosscaps == 3) hj_name = "a sphere with three crosscaps";
+  else hj_name = "a sphere with four crosscaps";
+}
+
+I64 HjColour(I64 k)
+{
+  if (k == 0) return RGB(5, 1, 1);
+  if (k == 1) return RGB(0, 3, 5);
+  if (k == 2) return RGB(1, 4, 1);
+  return RGB(4, 1, 5);
+}
+
+// A side's letter, with ' when it is sewn against the way round.
+I64 HjSide(I64 x, I64 y, I64 i, I64 colour)
+{
+  hj_ch = 'a' + hj_lab[i];
+  Text(x, y, &hj_ch, colour);
+  x += 8;
+  if (hj_exp[i] < 0) { Text(x, y, "'", colour); x += 8; }
+  return x;
+}
+
+U0 HjDraw(I64 w, I64 h)
+{
+  I64 n = hj_n, sides = 2 * n, i, x, y, x0, y0, x1, y1, mx, my, ux, uy, a, R = (h - 60) / 2, cx, cy, px, gw, c;
+  I64 cream = RGB(5, 5, 4), dim = RGB(2, 2, 3), ink = RGB(0, 0, 1), good = RGB(3, 5, 3), gold = RGB(5, 4, 1), paper = RGB(5, 5, 3), sepia = RGB(2, 1, 0);
+  hj_t++;
+  Rect(0, 0, w, h, ink);
+  x = TlText(8, 6, "Hjab of the word: ", dim);
+  for (i = 0; i < tl_len; i++) { hj_ch = tl_in[i]; Text(x, 6, &hj_ch, cream); x += 8; }
+  if (hj_t / 15 % 2) Rect(x, 14, 8, 1, cream);
+  x = TlText(x + 16, 6, "= ", dim);
+  TlInt(x, 6, tl_sum, gold);
+  if (R > w / 4 - 16) R = w / 4 - 16;
+  cx = 24 + R;
+  cy = 30 + R;
+
+  // The paper.
+  Pen(paper);
+  for (i = 0; i < sides; i++) {
+    a = i * 36000 / sides - 9000 - 18000 / sides;
+    x0 = cx + R * Cos(a) / 65536;
+    y0 = cy + R * Sin(a) / 65536;
+    a += 36000 / sides;
+    Tri(cx, cy, x0, y0, cx + R * Cos(a) / 65536, cy + R * Sin(a) / 65536);
+  }
+  // What is written on it: two rings, the letters as numbers, and their sum.
+  Circle(cx, cy, R * 66 / 100, sepia);
+  Circle(cx, cy, R * 66 / 100 - 2, paper);
+  Circle(cx, cy, R * 30 / 100, sepia);
+  Circle(cx, cy, R * 30 / 100 - 2, paper);
+  gw = R / 9;
+  TlNumber(cx, cy - gw * 9 / 10, tl_sum, gw, gw * 9 / 5, sepia);
+  gw = R / 16;
+  for (i = 0; i < tl_nval && i < 12; i++) {
+    a = i * 36000 / tl_nval - 9000;
+    if (tl_nval > 12) a = i * 3000 - 9000;
+    x = cx + R * 48 / 100 * Cos(a) / 65536;
+    y = cy + R * 48 / 100 * Sin(a) / 65536;
+    TlNumber(x, y - gw * 9 / 10, tl_val[i], gw, gw * 9 / 5, sepia);
+  }
+  // Its sides: a colour and a letter for each pair, an arrow for the direction.
+  for (i = 0; i < sides; i++) {
+    a = i * 36000 / sides - 9000 - 18000 / sides;
+    x0 = cx + R * Cos(a) / 65536;
+    y0 = cy + R * Sin(a) / 65536;
+    a += 36000 / sides;
+    x1 = cx + R * Cos(a) / 65536;
+    y1 = cy + R * Sin(a) / 65536;
+    c = HjColour(hj_lab[i]);
+    KnSeg(x0, y0, x1, y1, c, 1);
+    mx = (x0 + x1) / 2;
+    my = (y0 + y1) / 2;
+    ux = (x1 - x0) * hj_exp[i] * 9 / R;
+    uy = (y1 - y0) * hj_exp[i] * 9 / R;
+    Pen(c);
+    Tri(mx + ux, my + uy, mx - ux - uy, my - uy + ux, mx - ux + uy, my - uy - ux);
+    HjSide(mx + (mx - cx) * 14 / R - 6, my + (my - cy) * 14 / R - 4, i, c);
+  }
+  for (i = 0; i < sides; i++) {
+    a = i * 36000 / sides - 9000 - 18000 / sides;
+    x0 = cx + R * Cos(a) / 65536;
+    y0 = cy + R * Sin(a) / 65536;
+    Circle(x0, y0, 5, ink);
+    Circle(x0, y0, 3, RGB(5, 5 - hj_cls[i] * 2 % 6, hj_cls[i] * 5 % 6));
+  }
+
+  px = cx + R + 40;
+  x = TlText(px, 32, "The sewing: ", dim);
+  for (i = 0; i < sides; i++) x = HjSide(x, 32, i, HjColour(hj_lab[i])) + 4;
+  x = TlText(px, 44, "pi1 = < ", dim);
+  for (i = 0; i < n; i++) { hj_ch = 'a' + i; Text(x, 44, &hj_ch, cream); x += 8; if (i + 1 < n) x = TlText(x, 44, ",", dim); }
+  x = TlText(x, 44, " | ", dim);
+  for (i = 0; i < sides; i++) x = HjSide(x, 44, i, cream);
+  TlText(x, 44, " >", dim);
+
+  x = TlText(px, 62, "Corners, once sewn: V = ", dim);
+  x = TlInt(x, 62, hj_V, cream);
+  x = TlText(px, 72, "Edges E = ", dim);
+  x = TlInt(x, 72, n, cream);
+  TlText(x, 72, "   Face F = 1", dim);
+  x = TlText(px, 82, "V - E + F = ", dim);
+  i = hj_chi;
+  if (i < 0) { x = TlText(x, 82, "-", gold); i = -i; }
+  TlInt(x, 82, i, gold);
+
+  x = TlText(px, 98, "d2 = ( ", dim);
+  for (i = 0; i < n; i++) {
+    a = hj_d2[i];
+    if (a < 0) { x = TlText(x, 98, "-", cream); a = -a; }
+    x = TlInt(x, 98, a, cream) + 8;
+  }
+  x = TlText(x, 98, ")  rank ", dim);
+  TlInt(x, 98, hj_r2, cream);
+  x = TlText(px, 108, "d1: rank ", dim);
+  TlInt(x, 108, hj_r1, cream);
+  x = TlText(px, 124, "H0 = Z   H1 = ", dim);
+  if (hj_b1 == 0 && hj_or) x = TlText(x, 124, "0", gold);
+  if (hj_b1 == 1) x = TlText(x, 124, "Z", gold);
+  if (hj_b1 > 1) { x = TlText(x, 124, "Z^", gold); x = TlInt(x, 124, hj_b1, gold); }
+  if (!hj_or) { if (hj_b1) x = TlText(x, 124, " + ", gold); x = TlText(x, 124, "Z/2", gold); }
+  x = TlText(x, 124, "   H2 = ", dim);
+  if (hj_b2) TlText(x, 124, "Z", gold); else TlText(x, 124, "0", gold);
+  if (hj_chi == 1 - hj_b1 + hj_b2) TlText(px, 134, "b0 - b1 + b2 = V - E + F: it agrees.", good);
+  else TlText(px, 134, "b0 - b1 + b2 is not V - E + F.", RGB(5, 2, 2));
+
+  TlText(px, 154, "Folded and sewn side to side, this paper is", dim);
+  TlText(px, 166, hj_name, gold);
+  if (hj_or) {
+    TlText(px, 184, "It has two sides: the writing is shut inside.", cream);
+  } else {
+    TlText(px, 184, "It has one side only: what is written within", cream);
+    TlText(px, 194, "is also without.", cream);
+  }
+  Text(8, h - 10, "Type a word (m7md, nwr, =786)  Esc", dim);
+}
+
+U0 Hjab()
+{
+  I64 k;
+  Program("Hjab");
+  Cls;
+  if (tl_len == 0) { tl_in[0] = 'n'; tl_in[1] = 'w'; tl_in[2] = 'r'; tl_len = 3; }
+  TlRead;
+  HjBuild;
+  DrawIt(&HjDraw);
+  while (1) {
+    k = GetChar;
+    if (k == 27) break;
+    if (k == 8) { if (tl_len > 0) tl_len--; }
+    else if (k > 32 && k < 127 && tl_len < 28) { tl_in[tl_len] = k; tl_len++; }
+    else continue;
+    TlRead;
+    HjBuild;
+  }
+  DrawIt(0);
+}
+

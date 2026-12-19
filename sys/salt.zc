@@ -1,0 +1,363 @@
+// Salt: close the ring of salt round the sleeper before the jinn finds a way in.
+//
+// In Morocco salt is laid against the jnun: they will not cross it. Whether a
+// line of salt and stone protects is not a matter of how much there is but of
+// its shape: it protects when it goes all the way round. Counting what goes
+// all the way round is what homology does.
+//
+// The filled cells are a complex: squares, with their edges and their corners.
+// d1 sends an edge to its two ends, d2 a square to its four edges, with
+// coefficients in the field of two elements, where d1.d2 = 0. The program
+// writes both as matrices, reduces them by columns to find their ranks, and
+//     b0 = V - rank d1                 the number of pieces
+//     b1 = E - rank d1 - rank d2       the number of independent rings
+// Two checks that owe nothing to the matrices: Euler and Poincare's
+// V - E + F = b0 - b1, and Alexander's duality, by which b1 is the number of
+// rooms the outside cannot reach, counted here by flooding from the edge.
+// Two cells that touch only by a corner are joined: the corner is in both.
+I64 sl_c[336], sl_room[336], sl_dist[336], sl_q[340];          // 24 x 14 cells
+I64 sl_vi[375], sl_ei[710], sl_m[9000], sl_piv[720];
+I64 sl_V = 0, sl_E = 0, sl_F = 0, sl_r1 = 0, sl_r2 = 0, sl_b0 = 0, sl_b1 = 0, sl_rooms = 0, sl_sealed = 0;
+I64 sl_x = 12, sl_y = 7, sl_jx = 0, sl_jy = 0, sl_salt = 0, sl_night = 1, sl_state = 0, sl_next = 0, sl_pace = 1200;
+I64 sl_dirty = 1, sl_t = 0, sl_px = 0;
+
+// Reduce the ncols columns of sl_m, each of the given number of 32-bit words,
+// the way persistence is computed: add earlier columns to a column until its
+// lowest one is where no earlier column has its own. The rank is the number
+// of columns left that are not zero.
+I64 SlRank(I64 ncols, I64 words, I64 nrows)
+{
+  I64 j, k, low, v, b, p, rank = 0;
+  for (j = 0; j < nrows; j++) sl_piv[j] = -1;
+  for (j = 0; j < ncols; j++) {
+    while (1) {
+      low = -1;
+      for (k = words - 1; k >= 0; k--) {
+        v = sl_m[j * words + k];
+        if (v) {
+          b = 31;
+          while (!(v >> b & 1)) b--;
+          low = k * 32 + b;
+          break;
+        }
+      }
+      if (low < 0) break;
+      p = sl_piv[low];
+      if (p < 0) { sl_piv[low] = j; rank++; break; }
+      for (k = 0; k < words; k++) sl_m[j * words + k] = sl_m[j * words + k] ^ sl_m[p * words + k];
+    }
+  }
+  return rank;
+}
+
+U0 SlBit(I64 col, I64 words, I64 row) { sl_m[col * words + row / 32] = sl_m[col * words + row / 32] | 1 << row % 32; }
+
+I64 SlVertex(I64 id) { if (sl_vi[id] < 0) { sl_vi[id] = sl_V; sl_V++; } return sl_vi[id]; }
+I64 SlEdge(I64 id) { if (sl_ei[id] < 0) { sl_ei[id] = sl_E; sl_E++; } return sl_ei[id]; }
+I64 SlFull(I64 i) { return sl_c[i] == 1 || sl_c[i] == 2; }
+
+U0 SlHomology()
+{
+  I64 i, x, y, words, f, e;
+  for (i = 0; i < 375; i++) sl_vi[i] = -1;
+  for (i = 0; i < 710; i++) sl_ei[i] = -1;
+  sl_V = 0; sl_E = 0; sl_F = 0;
+  for (i = 0; i < 336; i++) {
+    if (!SlFull(i)) continue;
+    x = i % 24;
+    y = i / 24;
+    sl_F++;
+    SlVertex(y * 25 + x); SlVertex(y * 25 + x + 1); SlVertex(y * 25 + 25 + x); SlVertex(y * 25 + 26 + x);
+    SlEdge(y * 24 + x); SlEdge(y * 24 + 24 + x); SlEdge(360 + y * 25 + x); SlEdge(361 + y * 25 + x);
+  }
+  // d1: an edge goes to its two ends. Edges 0 to 359 lie flat, the others stand.
+  words = (sl_V + 31) / 32;
+  for (i = 0; i < sl_E * words; i++) sl_m[i] = 0;
+  for (i = 0; i < 710; i++) {
+    e = sl_ei[i];
+    if (e < 0) continue;
+    if (i < 360) { SlBit(e, words, sl_vi[i / 24 * 25 + i % 24]); SlBit(e, words, sl_vi[i / 24 * 25 + i % 24 + 1]); }
+    else { SlBit(e, words, sl_vi[i - 360]); SlBit(e, words, sl_vi[i - 360 + 25]); }
+  }
+  sl_r1 = SlRank(sl_E, words, sl_V);
+  // d2: a square goes to its four edges.
+  words = (sl_E + 31) / 32;
+  for (i = 0; i < sl_F * words; i++) sl_m[i] = 0;
+  f = 0;
+  for (i = 0; i < 336; i++) {
+    if (!SlFull(i)) continue;
+    x = i % 24;
+    y = i / 24;
+    SlBit(f, words, sl_ei[y * 24 + x]); SlBit(f, words, sl_ei[y * 24 + 24 + x]);
+    SlBit(f, words, sl_ei[360 + y * 25 + x]); SlBit(f, words, sl_ei[361 + y * 25 + x]);
+    f++;
+  }
+  sl_r2 = SlRank(sl_F, words, sl_E);
+  sl_b0 = sl_V - sl_r1;
+  sl_b1 = sl_E - sl_r1 - sl_r2;
+}
+
+// Flood the cells that are not filled, from cell `from` or, if it is -1, from
+// the whole edge of the floor, marking them `mark` in sl_room.
+U0 SlFlood(I64 from, I64 mark)
+{
+  I64 head = 0, tail = 0, i, x, y, d, n;
+  if (from >= 0) { sl_room[from] = mark; sl_q[tail] = from; tail++; }
+  else
+    for (i = 0; i < 336; i++) {
+      x = i % 24;
+      y = i / 24;
+      if ((x == 0 || y == 0 || x == 23 || y == 13) && !SlFull(i)) { sl_room[i] = mark; sl_q[tail] = i; tail++; }
+    }
+  while (head < tail) {
+    i = sl_q[head];
+    head++;
+    for (d = 0; d < 4; d++) {
+      x = i % 24 + (d == 0) - (d == 1);
+      y = i / 24 + (d == 2) - (d == 3);
+      if (x < 0 || y < 0 || x > 23 || y > 13) continue;
+      n = y * 24 + x;
+      if (SlFull(n) || sl_room[n]) continue;
+      sl_room[n] = mark;
+      sl_q[tail] = n;
+      tail++;
+    }
+  }
+}
+
+// The rooms: 1 is the outside, 2 and up are shut off. And how far each open
+// cell is from the carpet, for the jinn.
+U0 SlRooms()
+{
+  I64 i, head = 0, tail = 0, x, y, d, n;
+  for (i = 0; i < 336; i++) sl_room[i] = 0;
+  SlFlood(-1, 1);
+  sl_rooms = 0;
+  for (i = 0; i < 336; i++)
+    if (!SlFull(i) && !sl_room[i]) { sl_rooms++; SlFlood(i, sl_rooms + 1); }
+  sl_sealed = 1;
+  for (i = 0; i < 336; i++) {
+    sl_dist[i] = -1;
+    if (sl_c[i] == 3) {
+      if (sl_room[i] == 1) sl_sealed = 0;
+      sl_dist[i] = 0;
+      sl_q[tail] = i;
+      tail++;
+    }
+  }
+  while (head < tail) {
+    i = sl_q[head];
+    head++;
+    for (d = 0; d < 4; d++) {
+      x = i % 24 + (d == 0) - (d == 1);
+      y = i / 24 + (d == 2) - (d == 3);
+      if (x < 0 || y < 0 || x > 23 || y > 13) continue;
+      n = y * 24 + x;
+      if (SlFull(n) || sl_dist[n] >= 0) continue;
+      sl_dist[n] = sl_dist[i] + 1;
+      sl_q[tail] = n;
+      tail++;
+    }
+  }
+}
+
+// A night: a wall round the carpet with stones missing, rubble, and just
+// enough salt for the gaps and one grain to spare.
+U0 SlNight(I64 night)
+{
+  I64 i, x, y, rx = 3 + Rand % 3, gaps = 2 + night, dx, dy, tries = 0;
+  if (gaps > 7) gaps = 7;
+  sl_night = night;
+  for (i = 0; i < 336; i++) {
+    x = i % 24;
+    y = i / 24;
+    dx = x - 12;
+    dy = y - 7;
+    if (dx < 0) dx = -dx;
+    if (dy < 0) dy = -dy;
+    sl_c[i] = 0;
+    if (dx <= 1 && dy <= 1) sl_c[i] = 3;
+    else if ((dx == rx && dy <= 3) || (dy == 3 && dx <= rx)) sl_c[i] = 1;
+    else if ((dx > rx + 1 || dy > 4) && x > 0 && x < 23 && y > 0 && y < 13 && Rand % 12 == 0) sl_c[i] = 1;
+  }
+  i = 0;
+  while (i < gaps && tries < 2000) {
+    tries++;
+    x = 12 - rx + Rand % (2 * rx + 1);
+    y = 4 + Rand % 7;
+    dx = x - 12;
+    dy = y - 7;
+    if (dx < 0) dx = -dx;
+    if (dy < 0) dy = -dy;
+    if (sl_c[y * 24 + x] != 1 || (dx == rx && dy == 3)) continue;
+    sl_c[y * 24 + x] = 0;
+    i++;
+  }
+  sl_salt = gaps + 1;
+  sl_jx = Rand % 24;
+  sl_jy = 13 * (Rand % 2);
+  sl_x = 12;
+  sl_y = 7;
+  sl_state = 0;
+  sl_pace = 1750 - 150 * night;
+  if (sl_pace < 400) sl_pace = 400;
+  sl_next = Ticks + 4000;
+  sl_dirty = 1;
+}
+
+// The jinn takes a step toward the carpet, or wanders if there is no way.
+U0 SlJinn()
+{
+  I64 d, x, y, n, here = sl_jy * 24 + sl_jx, best = -1, bx = sl_jx, by = sl_jy, start = Rand % 4, k;
+  for (k = 0; k < 4; k++) {
+    d = (start + k) % 4;
+    x = sl_jx + (d == 0) - (d == 1);
+    y = sl_jy + (d == 2) - (d == 3);
+    if (x < 0 || y < 0 || x > 23 || y > 13) continue;
+    n = y * 24 + x;
+    if (SlFull(n)) continue;
+    if (sl_dist[here] < 0 || sl_state == 1) { if (best < 0) { best = 0; bx = x; by = y; } }
+    else if (sl_dist[n] >= 0 && sl_dist[n] < sl_dist[here] && (best < 0 || sl_dist[n] < best)) { best = sl_dist[n]; bx = x; by = y; }
+  }
+  sl_jx = bx;
+  sl_jy = by;
+  if (sl_c[by * 24 + bx] == 3 && sl_state == 0) {
+    sl_state = 2;
+    Snd(110); Sleep(250); Snd(82); Sleep(350); Snd(0);
+  }
+}
+
+I64 SlLine(I64 y, U8 *label, I64 v, I64 colour)
+{
+  I64 x = TlText(sl_px, y, label, RGB(2, 2, 3));
+  return TlInt(x, y, v, colour);
+}
+
+U0 SlDraw(I64 w, I64 h)
+{
+  I64 cs = (w - 284) / 24, i, x, y, ox = 8, oy = 22, c, px, cream = RGB(5, 5, 4), dim = RGB(2, 2, 3), ink = RGB(0, 0, 1), good = RGB(3, 5, 3);
+  sl_t++;
+  if (cs > (h - 46) / 14) cs = (h - 46) / 14;
+  if (cs < 6) cs = 6;
+  Rect(0, 0, w, h, ink);
+  TlText(8, 6, "Salt: close the ring before the jinn finds the way in", RGB(5, 4, 1));
+  Rect(ox - 1, oy - 1, 24 * cs + 2, 14 * cs + 2, RGB(1, 1, 2));
+  for (i = 0; i < 336; i++) {
+    x = ox + i % 24 * cs;
+    y = oy + i / 24 * cs;
+    c = sl_c[i];
+    if (c == 1) { Rect(x, y, cs, cs, RGB(2, 2, 2)); Rect(x + 1, y + 1, cs - 2, cs - 2, RGB(3, 2, 2)); }
+    else if (c == 2) { Rect(x, y, cs, cs, RGB(3, 3, 4)); Rect(x + 1, y + 1, cs - 2, cs - 2, RGB(5, 5, 5)); }
+    else {
+      // The floor: night outside, and a colour for every room shut off.
+      if (sl_room[i] > 1) Rect(x, y, cs, cs, RGB(0, 1 + sl_room[i] % 2, 2 + sl_room[i] % 3));
+      else Rect(x, y, cs, cs, RGB(0, 0, 0));
+      if (c == 3) Rect(x + 1, y + 1, cs - 2, cs - 2, RGB(3, 0, 1));
+    }
+  }
+  // The lamp by the sleeper.
+  x = ox + 12 * cs + cs / 2;
+  y = oy + 7 * cs + cs / 2;
+  if (sl_state != 2) { Circle(x, y, cs / 2 + sl_t / 6 % 2, RGB(5, 3, 0)); Circle(x, y, cs / 4, RGB(5, 5, 3)); }
+  else Circle(x, y, cs / 3, RGB(1, 1, 1));
+  // The jinn.
+  x = ox + sl_jx * cs + cs / 2;
+  y = oy + sl_jy * cs + cs / 2;
+  Pen(RGB(4, 0, 4));
+  Tri(x - cs / 3, y, x + cs / 3, y, x + sl_t / 4 % 3 - 1, y - cs / 2);
+  Circle(x, y + cs / 8, cs / 3, RGB(4, 0, 4));
+  Rect(x - cs / 6, y, 2, 2, RGB(5, 5, 0));
+  Rect(x + cs / 6 - 1, y, 2, 2, RGB(5, 5, 0));
+  // The hand.
+  x = ox + sl_x * cs;
+  y = oy + sl_y * cs;
+  Rect(x, y, cs, 1, cream); Rect(x, y + cs - 1, cs, 1, cream);
+  Rect(x, y, 1, cs, cream); Rect(x + cs - 1, y, 1, cs, cream);
+
+  px = ox + 24 * cs + 12;
+  sl_px = px;
+  x = SlLine(24, "Night ", sl_night, cream);
+  x = TlText(x, 24, "   salt left: ", dim);
+  TlInt(x, 24, sl_salt, cream);
+  TlText(px, 42, "Salt and stone, as a complex:", dim);
+  SlLine(54, "corners  V = ", sl_V, cream);
+  SlLine(64, "edges    E = ", sl_E, cream);
+  SlLine(74, "squares  F = ", sl_F, cream);
+  x = SlLine(88, "rank d1 = ", sl_r1, cream);
+  x = TlText(x, 88, "   rank d2 = ", dim);
+  TlInt(x, 88, sl_r2, cream);
+  x = SlLine(102, "b0 = V - rank d1 = ", sl_b0, RGB(5, 4, 1));
+  TlText(x, 102, " pieces", dim);
+  TlText(px, 112, "b1 = E - rank d1 - rank d2", dim);
+  x = SlLine(122, "   = ", sl_b1, RGB(5, 4, 1));
+  TlText(x, 122, " rings", dim);
+  x = TlText(px, 138, "V - E + F = ", dim);
+  i = sl_V - sl_E + sl_F;
+  if (i < 0) { x = TlText(x, 138, "-", cream); i = -i; }
+  x = TlInt(x, 138, i, cream);
+  if (sl_V - sl_E + sl_F == sl_b0 - sl_b1) TlText(x, 138, " = b0 - b1", good);
+  else TlText(x, 138, " but b0 - b1 differs", RGB(5, 2, 2));
+  x = SlLine(150, "rooms shut off (flood): ", sl_rooms, cream);
+  if (sl_rooms == sl_b1) TlText(x, 150, " = b1", good);
+  else TlText(x, 150, " not b1", RGB(5, 2, 2));
+  y = 170;
+  if (sl_state == 2) {
+    TlText(px, y, "The jinn is on the carpet.", RGB(5, 2, 2));
+    TlText(px, y + 12, "r: the night again", cream);
+  } else if (sl_state == 1) {
+    TlText(px, y, "A ring goes all the way round:", good);
+    TlText(px, y + 10, "the sleeper is safe till dawn.", good);
+    if (sl_t / 15 % 2) TlText(px, y + 24, "Enter: the next night", cream);
+  } else if (sl_sealed) {
+    TlText(px, y, "The ring is closed, but the", RGB(5, 3, 1));
+    TlText(px, y + 10, "jinn is shut in with the sleeper.", RGB(5, 3, 1));
+  } else {
+    TlText(px, y, "The carpet is open to the night.", RGB(5, 3, 1));
+  }
+  Text(8, h - 10, "Arrows: move  Space: lay or lift salt  r: again  Esc", dim);
+}
+
+U0 Salt()
+{
+  I64 k, i;
+  Program("Salt");
+  Cls;
+  Seed(Ticks * 7919 + TaskTime(TaskSelf) + 1);
+  SlNight(1);
+  SlHomology;
+  SlRooms;
+  sl_dirty = 0;
+  DrawIt(&SlDraw);
+  while (1) {
+    k = KeyHit;
+    if (k == 27) break;
+    if (k == 128 && sl_y > 0) sl_y--;
+    if (k == 129 && sl_y < 13) sl_y++;
+    if (k == 130 && sl_x > 0) sl_x--;
+    if (k == 131 && sl_x < 23) sl_x++;
+    if (k == 'r') SlNight(sl_night);
+    if (k == 10 && sl_state == 1) SlNight(sl_night + 1);
+    if (k == ' ' && sl_state == 0) {
+      i = sl_y * 24 + sl_x;
+      if (sl_c[i] == 2) { sl_c[i] = 0; sl_salt++; sl_dirty = 1; }
+      else if (sl_c[i] == 0 && sl_salt > 0 && (sl_x != sl_jx || sl_y != sl_jy)) { sl_c[i] = 2; sl_salt--; sl_dirty = 1; }
+    }
+    if (sl_dirty) {
+      sl_dirty = 0;
+      SlHomology;
+      SlRooms;
+    }
+    if (sl_state == 0 && sl_sealed && sl_room[sl_jy * 24 + sl_jx] != sl_room[180]) {
+      sl_state = 1;
+      Snd(294); Sleep(90); Snd(440); Sleep(90); Snd(587); Sleep(160); Snd(0);
+    }
+    if (sl_state != 2 && Ticks >= sl_next) {
+      sl_next = Ticks + sl_pace;
+      SlJinn;
+    }
+    Sleep(20);
+  }
+  DrawIt(0);
+  Snd(0);
+}
+

@@ -1,0 +1,342 @@
+// Jadwal: the table of a word, woven.
+//
+// A jadwal is a grid with a number or a letter in every cell. Here the grid
+// itself is made of cord: round every cell runs a diamond of cord, and where
+// two cells meet the cords cross, one over the other, or turn back at a
+// wall. Which, the letters of the word decide. The result is a link: one
+// cord or several, each drawn in its own colour.
+//
+// The cells are the vertices of a graph, the crossings its edges, each with
+// a sign. Two computations that share nothing:
+//   Kauffman's bracket, as a sum over the 2^c sets S of edges, where a set
+//   with k edges that leaves the cells in p pieces is worth
+//   A^(signs in S - signs outside S) . (-A^2 - A^-2)^(2p + k - cells - 1);
+//   the determinant of the link, from the Goeritz matrix: the Laplacian of
+//   the signed graph with one row and column struck out. When every crossing
+//   alternates this is Kirchhoff's count of spanning trees.
+// They must agree: the bracket at A = e^(i pi/4) has the determinant as its
+// absolute value. And the determinant is odd exactly when there is one cord.
+I64 jd_n = 3, jd_weave = 0, jd_ne = 0, jd_cross = 0, jd_walls = 0, jd_cords = 0, jd_det = 0, jd_detb = -1, jd_busy = 0, jd_t = 0;
+I64 jd_eu[24], jd_ev[24], jd_ex[24], jd_ey[24], jd_st[24], jd_live[81], jd_comp[324], jd_poly[81];
+I64 jd_p[16], jd_m[225], jd_cnt[400], jd_seed = 1, jd_ch = 0;
+
+I64 JdRnd()
+{
+  jd_seed = (jd_seed * 1103515245 + 12345) % 2147483648;
+  return jd_seed / 65536;
+}
+
+I64 JdFind(I64 x)
+{
+  while (jd_p[x] != x) { jd_p[x] = jd_p[jd_p[x]]; x = jd_p[x]; }
+  return x;
+}
+
+// A point of the drawing, in half cells from the top left corner of the
+// grid of cells, and one of the four diagonal directions: where in jd_comp.
+I64 JdAt(I64 x, I64 y, I64 dx, I64 dy) { return ((y + 1) * (2 * jd_n + 1) + x + 1) * 4 + dx + 1 + (dy + 1) / 2; }
+
+// Follow every cord round and number it.
+U0 JdTrace()
+{
+  I64 n = jd_n, i, k, x, y, dx, dy, x0, y0, dx0, dy0;
+  for (i = 0; i < 324; i++) jd_comp[i] = 0;
+  jd_cords = 0;
+  for (i = 0; i < n * n * 4; i++) {
+    k = i % 4;
+    x = i / 4 % n * 2 + (k == 0) - (k == 2);
+    y = i / 4 / n * 2 + (k == 1) - (k == 3);
+    dx = 1; dy = 1;
+    if (k < 2) dx = -1;
+    if (k == 1 || k == 2) dy = -1;
+    if (jd_comp[JdAt(x, y, dx, dy)]) continue;
+    jd_cords++;
+    x0 = x; y0 = y; dx0 = dx; dy0 = dy;
+    while (1) {
+      jd_comp[JdAt(x, y, dx, dy)] = jd_cords;
+      x += dx;
+      y += dy;
+      jd_comp[JdAt(x, y, -dx, -dy)] = jd_cords;
+      if (!jd_live[(y + 1) * (2 * n + 1) + x + 1]) {     // no crossing here: the cord turns back
+        if (x & 1) dx = -dx; else dy = -dy;
+      }
+      if (x == x0 && y == y0 && dx == dx0 && dy == dy0) break;
+    }
+  }
+}
+
+// The determinant of the Goeritz matrix, by elimination without fractions.
+U0 JdGoeritz()
+{
+  I64 m = jd_n * jd_n - 1, i, j, k, u, v, s, prev = 1, t;
+  for (i = 0; i < 225; i++) jd_m[i] = 0;
+  for (i = 0; i < jd_ne; i++) {
+    s = jd_st[i];
+    u = jd_eu[i] - 1;                   // cell 0 is the one struck out
+    v = jd_ev[i] - 1;
+    if (u >= 0) jd_m[u * m + u] += s;
+    if (v >= 0) jd_m[v * m + v] += s;
+    if (u >= 0 && v >= 0) { jd_m[u * m + v] -= s; jd_m[v * m + u] -= s; }
+  }
+  jd_det = 0;
+  for (k = 0; k < m; k++) {
+    i = k;
+    while (i < m && !jd_m[i * m + k]) i++;
+    if (i == m) return;
+    if (i != k)
+      for (j = 0; j < m; j++) { t = jd_m[i * m + j]; jd_m[i * m + j] = jd_m[k * m + j]; jd_m[k * m + j] = t; }
+    for (i = k + 1; i < m; i++)
+      for (j = k + 1; j < m; j++)
+        jd_m[i * m + j] = (jd_m[i * m + j] * jd_m[k * m + k] - jd_m[i * m + k] * jd_m[k * m + j]) / prev;
+    prev = jd_m[k * m + k];
+  }
+  jd_det = prev;
+  if (jd_det < 0) jd_det = -jd_det;
+}
+
+// The bracket, for twelve crossings or fewer.
+U0 JdBracket()
+{
+  I64 cells = jd_n * jd_n, st, i, k, e, c, a, b, live[12], nl = 0, z[4], norm, loops;
+  for (i = 0; i < 81; i++) jd_poly[i] = 0;
+  jd_detb = -1;
+  if (jd_cross > 12) return;
+  for (i = 0; i < jd_ne; i++)
+    if (jd_st[i]) { live[nl] = i; nl++; }
+  jd_busy = 1;
+  for (i = 0; i < 400; i++) jd_cnt[i] = 0;
+  for (st = 0; st < 1 << nl; st++) {
+    for (i = 0; i < cells; i++) jd_p[i] = i;
+    c = cells; k = 0; e = 0;
+    for (i = 0; i < nl; i++) {
+      if (st >> i & 1) {
+        k++;
+        e += jd_st[live[i]];
+        a = JdFind(jd_eu[live[i]]);
+        b = JdFind(jd_ev[live[i]]);
+        if (a != b) { jd_p[a] = b; c--; }
+      } else e -= jd_st[live[i]];
+    }
+    jd_cnt[(e + 12) * 16 + 2 * c + k - cells]++;        // by exponent and number of loops
+  }
+  for (e = -12; e <= 12; e++)
+    for (loops = 1; loops < 14; loops++) {
+      c = jd_cnt[(e + 12) * 16 + loops];
+      if (c)
+        for (k = -26; k <= 26; k++) jd_poly[40 + e + k] += c * kn_d[(loops - 1) * 64 + 32 + k];
+    }
+  // At A = e^(i pi/4), A^4 = -1: four numbers remain.
+  for (i = 0; i < 4; i++) z[i] = 0;
+  for (k = -40; k <= 40; k++) {
+    if ((k + 80) / 4 & 1) z[(k + 80) % 4] -= jd_poly[40 + k];
+    else z[(k + 80) % 4] += jd_poly[40 + k];
+  }
+  norm = z[0] * z[0] + z[1] * z[1] + z[2] * z[2] + z[3] * z[3];
+  jd_detb = 0;
+  while ((jd_detb + 1) * (jd_detb + 1) <= norm) jd_detb++;
+  if (jd_detb * jd_detb != norm || z[0] * z[1] + z[1] * z[2] + z[2] * z[3] - z[3] * z[0]) jd_detb = -2;
+  jd_busy = 0;
+}
+
+// Lay out the grid, and let the word decide every crossing.
+U0 JdBuild()
+{
+  I64 n = jd_n, x, y, i, j, r, pieces;
+  jd_ne = 0;
+  for (y = 0; y < n; y++)
+    for (x = 0; x < n; x++) {
+      if (x + 1 < n) { jd_eu[jd_ne] = y * n + x; jd_ev[jd_ne] = y * n + x + 1; jd_ex[jd_ne] = 2 * x + 1; jd_ey[jd_ne] = 2 * y; jd_ne++; }
+      if (y + 1 < n) { jd_eu[jd_ne] = y * n + x; jd_ev[jd_ne] = y * n + x + n; jd_ex[jd_ne] = 2 * x; jd_ey[jd_ne] = 2 * y + 1; jd_ne++; }
+    }
+  jd_seed = tl_sum * 7919 + 17;
+  for (i = 0; i < tl_len; i++) jd_seed = (jd_seed * 31 + tl_in[i]) % 2147483648;
+  for (i = 0; i < jd_ne; i++) {
+    r = JdRnd % 7;
+    jd_st[i] = 1;
+    if (r > 3) jd_st[i] = -1;
+    if (r == 0) jd_st[i] = 0;
+    if (jd_weave) jd_st[i] = 1;
+  }
+  // A wall may not cut the table in two: such a wall becomes a crossing.
+  for (i = 0; i < jd_ne; i++) {
+    if (jd_st[i]) continue;
+    for (j = 0; j < n * n; j++) jd_p[j] = j;
+    pieces = n * n;
+    for (j = 0; j < jd_ne; j++)
+      if (jd_st[j] && JdFind(jd_eu[j]) != JdFind(jd_ev[j])) { jd_p[JdFind(jd_eu[j])] = JdFind(jd_ev[j]); pieces--; }
+    if (pieces > 1) jd_st[i] = 1;
+  }
+  jd_cross = 0;
+  jd_walls = 0;
+  for (i = 0; i < 81; i++) jd_live[i] = 0;
+  for (i = 0; i < jd_ne; i++) {
+    if (jd_st[i]) { jd_cross++; jd_live[(jd_ey[i] + 1) * (2 * n + 1) + jd_ex[i] + 1] = jd_st[i]; }
+    else jd_walls++;
+  }
+  JdTrace;
+  JdGoeritz;
+  // The numbers in the cells: the magic square of the word, of this order.
+  tl_n = n;
+  TlBuild;
+  JdBracket;
+}
+
+I64 JdColour(I64 cord)
+{
+  if (cord % 6 == 1) return RGB(5, 4, 1);
+  if (cord % 6 == 2) return RGB(1, 4, 5);
+  if (cord % 6 == 3) return RGB(5, 2, 3);
+  if (cord % 6 == 4) return RGB(2, 5, 2);
+  if (cord % 6 == 5) return RGB(4, 3, 5);
+  return RGB(5, 5, 5);
+}
+
+// A polynomial in A, written out, going to a second line if it must.
+U0 JdPoly(I64 x, I64 y, I64 w, I64 colour)
+{
+  I64 k, c, first = 1, x0 = x;
+  for (k = -40; k <= 40; k++) {
+    c = jd_poly[40 + k];
+    if (!c) continue;
+    if (x > w - 96) { x = x0; y += 10; }
+    if (c < 0) { if (first) x = TlText(x, y, "-", colour); else x = TlText(x, y, " - ", colour); c = -c; }
+    else if (!first) x = TlText(x, y, " + ", colour);
+    first = 0;
+    if (c != 1 || k == 0) x = TlInt(x, y, c, colour);
+    if (k) {
+      x = TlText(x, y, "A", colour);
+      if (k < 0) { x = TlText(x, y, "^-", colour); x = TlInt(x, y, -k, colour); }
+      else if (k > 1) { x = TlText(x, y, "^", colour); x = TlInt(x, y, k, colour); }
+    }
+  }
+}
+
+U0 JdDraw(I64 w, I64 h)
+{
+  I64 n = jd_n, size = h - 104, U, ox = 12, oy = 36, i, k, x, y, dx, dy, x0, y0, x1, y1, c, px, gw, gh, v;
+  I64 cream = RGB(5, 5, 4), dim = RGB(2, 2, 3), ink = RGB(0, 0, 1), good = RGB(3, 5, 3), gold = RGB(5, 4, 1);
+  jd_t++;
+  Rect(0, 0, w, h, ink);
+  x = TlText(8, 6, "Jadwal of the word: ", dim);
+  for (i = 0; i < tl_len; i++) { jd_ch = tl_in[i]; Text(x, 6, &jd_ch, cream); x += 8; }
+  if (jd_t / 15 % 2) Rect(x, 14, 8, 1, cream);
+  x = TlText(x + 16, 6, "= ", dim);
+  TlInt(x, 6, tl_sum, gold);
+  if (size > w / 2 - 20) size = w / 2 - 20;
+  U = size / n / 2 * 2;
+
+  // The cells, and the number each holds.
+  gw = U / 6;
+  if (n == 4 && tl_sum > 400) gw = U / 8;
+  gh = gw * 9 / 5;
+  for (i = 0; i < n * n; i++) {
+    x = ox + U / 2 + i % n * U;
+    y = oy + U / 2 + i / n * U;
+    Pen(RGB(0, 1, 2));
+    Tri(x - U / 2, y, x, y - U / 2, x + U / 2, y);
+    Tri(x - U / 2, y, x, y + U / 2, x + U / 2, y);
+    v = -1;
+    if (tl_ok) v = tl_m[i];
+    else if (tl_nval) v = tl_val[i % tl_nval];
+    if (v >= 0) TlNumber(x, y - gh / 2, v, gw, gh, cream);
+  }
+  // The cord: a diamond round every cell, in the colour of its cord.
+  for (i = 0; i < n * n * 4; i++) {
+    k = i % 4;
+    x = i / 4 % n * 2 + (k == 0) - (k == 2);
+    y = i / 4 / n * 2 + (k == 1) - (k == 3);
+    dx = 1; dy = 1;
+    if (k < 2) dx = -1;
+    if (k == 1 || k == 2) dy = -1;
+    c = JdColour(jd_comp[JdAt(x, y, dx, dy)]);
+    x0 = ox + (x + 1) * U / 2;
+    y0 = oy + (y + 1) * U / 2;
+    KnSeg(x0, y0, x0 + dx * U / 2, y0 + dy * U / 2, c, 1);
+  }
+  // Where two cells meet: one cord over the other, or a wall.
+  for (i = 0; i < jd_ne; i++) {
+    x0 = ox + (jd_ex[i] + 1) * U / 2;
+    y0 = oy + (jd_ey[i] + 1) * U / 2;
+    if (!jd_st[i]) {
+      if (jd_ex[i] & 1) Rect(x0 - 2, y0 - U / 6, 5, U / 3, ink);
+      else Rect(x0 - U / 6, y0 - 2, U / 3, 5, ink);
+      continue;
+    }
+    dx = 1;
+    dy = jd_st[i];
+    if (jd_ex[i] & 1) dy = -dy;
+    c = JdColour(jd_comp[JdAt(jd_ex[i], jd_ey[i], dx, dy)]);
+    k = U / 5;
+    KnSeg(x0 - dx * k, y0 - dy * k, x0 + dx * k, y0 + dy * k, ink, 3);
+    k = U / 4;
+    KnSeg(x0 - dx * k, y0 - dy * k, x0 + dx * k, y0 + dy * k, c, 1);
+  }
+
+  px = ox + n * U + 20;
+  x = TlText(px, 36, "Order ", dim);
+  x = TlInt(x, 36, n, cream);
+  x = TlText(x, 36, ": ", dim);
+  x = TlInt(x, 36, jd_cross, cream);
+  x = TlText(x, 36, " crossings, ", dim);
+  x = TlInt(x, 36, jd_walls, cream);
+  TlText(x, 36, " walls", dim);
+  if (jd_weave) TlText(px, 48, "The plain weave: every crossing alternates.", dim);
+  else TlText(px, 48, "The word's weave: its letters set each crossing.", dim);
+  x = TlText(px, 66, "Cords: ", dim);
+  x = TlInt(x, 66, jd_cords, cream);
+  for (i = 1; i <= jd_cords; i++) Rect(x + 4 + i * 12, 67, 9, 6, JdColour(i));
+  x = TlText(px, 84, "Determinant, from the Goeritz matrix: ", dim);
+  TlInt(x, 84, jd_det, gold);
+  if ((jd_det & 1) == (jd_cords == 1)) {
+    if (jd_det & 1) TlText(px, 96, "It is odd: one cord, as counted.", good);
+    else TlText(px, 96, "It is even: more than one cord, as counted.", good);
+  } else TlText(px, 96, "Its parity does not match the cords.", RGB(5, 2, 2));
+  if (jd_busy) TlText(px, 114, "Summing the states of the bracket...", cream);
+  else if (jd_detb == -1) {
+    x = TlText(px, 114, "The bracket would be a sum of 2^", dim);
+    x = TlInt(x, 114, jd_cross, dim);
+    TlText(x, 114, " states:", dim);
+    TlText(px, 124, "too many. The matrix does it.", dim);
+  } else {
+    x = TlText(px, 114, "Bracket: ", dim);
+    x = TlInt(x, 114, 1 << jd_cross, cream);
+    TlText(x, 114, " states summed.", dim);
+    x = TlText(px, 124, "Its size at A = e^(i pi/4): ", dim);
+    if (jd_detb >= 0) x = TlInt(x, 124, jd_detb, gold);
+    if (jd_detb == jd_det) TlText(x, 124, " = determinant", good);
+    else TlText(x, 124, " differs", RGB(5, 2, 2));
+    y = oy + n * U + 10;
+    x = TlText(8, y, "<D> = ", dim);
+    JdPoly(x, y, w, gold);
+  }
+  if (jd_weave) TlText(px, 142, "Here it counts the spanning trees (Kirchhoff).", dim);
+  if (!tl_ok) TlText(px, 160, "No magic square of this order: letter values.", dim);
+  Text(8, h - 10, "Type a word  Left/Right: order  Up: plain or word's weave  Esc", dim);
+}
+
+U0 Jadwal()
+{
+  I64 k;
+  Program("Jadwal");
+  Cls;
+  KnPowers;
+  if (tl_len == 0) { tl_in[0] = 'n'; tl_in[1] = 'w'; tl_in[2] = 'r'; tl_len = 3; }
+  jd_n = 3;
+  TlRead;
+  JdBuild;
+  DrawIt(&JdDraw);
+  while (1) {
+    k = GetChar;
+    if (k == 27) break;
+    if (k == 130) jd_n = 3;
+    else if (k == 131) jd_n = 4;
+    else if (k == 128 || k == 129) jd_weave = !jd_weave;
+    else if (k == 8) { if (tl_len > 0) tl_len--; }
+    else if (k > 32 && k < 127 && tl_len < 28) { tl_in[tl_len] = k; tl_len++; }
+    else if (k != 10) continue;
+    TlRead;
+    JdBuild;
+  }
+  DrawIt(0);
+}
+

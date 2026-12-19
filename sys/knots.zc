@@ -1,0 +1,365 @@
+// Knots: eleven knots on a cord, undone one by one.
+//
+// The tradition tells that a man of Medina, Labid ibn al-A'sam, tied eleven
+// knots in a cord over a comb and hairs of the Prophet and hid it in a well;
+// that the last two suras were revealed, eleven verses between them; and that
+// with each verse recited one knot came loose. "And from the evil of the
+// blowers in knots" is the fourth of those verses.
+//
+// Here each knot is a knot in the mathematical sense: a closed curve, drawn
+// as a braid that goes round and joins itself. Whether it is really knotted
+// is decided by its Jones polynomial, worked out from Kauffman's bracket:
+// every crossing is opened one way (worth A) or the other (worth 1/A), which
+// leaves loops; a state with k loops is worth (-A^2 - 1/A^2)^(k-1); the
+// bracket is the sum over all 2^n states, and
+//     V(t) = (-A^3)^(-writhe) . bracket,   with t = A^-4.
+// A cord with no knot has V(t) = 1, and no knotted curve of 22 crossings or
+// fewer has it. You pass the cord the other way at a crossing; the knot is
+// undone when V(t) = 1. The fewest passes that undo a knot is its
+// unknotting number.
+I64 kn_word[99], kn_len[11], kn_strands[11], kn_name[11], kn_par[11], kn_verse[11], kn_count = 0;
+I64 kn_g[9], kn_n = 3, kn_s = 2, kn_sel = 0, kn_passes = 0, kn_cur = 0, kn_done = 0, kn_all = 0, kn_t = 0, kn_intro = 1;
+I64 kn_d[896], kn_a[160], kn_v[41], kn_p[72], kn_writhe = 0, kn_det = 0, kn_ch = 0;
+
+// A knot: its name, the fewest passes that undo this drawing of it, the
+// number of strands of the braid, and the braid itself, one digit for each
+// crossing: 1, 2, 3 cross strands 1-2, 2-3, 3-4 one way, 5, 6, 7 the other.
+U0 KnAdd(U8 *name, I64 par, I64 strands, I64 word)
+{
+  I64 n = 0, d;
+  kn_name[kn_count] = name;
+  kn_par[kn_count] = par;
+  kn_strands[kn_count] = strands;
+  while (word > 0) {
+    d = word % 10;
+    if (d > 4) d = 4 - d;
+    kn_word[kn_count * 9 + n] = d;
+    n++;
+    word = word / 10;
+  }
+  kn_len[kn_count] = n;
+  kn_count++;
+}
+KnAdd("the trefoil, 3_1", 1, 2, 111);
+KnAdd("the figure-eight, 4_1", 1, 3, 1616);
+KnAdd("the cinquefoil, 5_1", 2, 2, 11111);
+KnAdd("the three-twist knot, 5_2", 1, 3, 252111);
+KnAdd("6_2", 1, 3, 616111);
+KnAdd("6_3", 1, 3, 661611);
+KnAdd("the granny knot: two trefoils", 2, 3, 222111);
+KnAdd("the square knot: a trefoil and its mirror", 2, 3, 666111);
+KnAdd("the stevedore, 6_1", 1, 4, 7275211);
+KnAdd("the septafoil, 7_1", 3, 2, 1111111);
+KnAdd("8_19, a torus knot", 3, 3, 21212121);
+kn_verse[0] = "Say: I seek refuge in the Lord of daybreak,";
+kn_verse[1] = "from the evil of that which He created,";
+kn_verse[2] = "and from the evil of darkness when it settles,";
+kn_verse[3] = "and from the evil of the blowers in knots,";
+kn_verse[4] = "and from the evil of an envier when he envies.";
+kn_verse[5] = "Say: I seek refuge in the Lord of mankind,";
+kn_verse[6] = "the Sovereign of mankind,";
+kn_verse[7] = "the God of mankind,";
+kn_verse[8] = "from the evil of the retreating whisperer,";
+kn_verse[9] = "who whispers into the breasts of mankind,";
+kn_verse[10] = "from among the jinn and mankind.";
+
+// The powers of d = -A^2 - A^-2: kn_d[k * 64 + 32 + e] is the coefficient of A^e in d^k.
+U0 KnPowers()
+{
+  I64 k, e;
+  for (k = 0; k < 896; k++) kn_d[k] = 0;
+  kn_d[32] = 1;
+  for (k = 1; k < 14; k++)
+    for (e = -28; e <= 28; e++)
+      kn_d[k * 64 + 32 + e] = -kn_d[(k - 1) * 64 + 32 + e - 2] - kn_d[(k - 1) * 64 + 32 + e + 2];
+}
+
+I64 KnFind(I64 x)
+{
+  while (kn_p[x] != x) { kn_p[x] = kn_p[kn_p[x]]; x = kn_p[x]; }
+  return x;
+}
+
+U0 KnJoin(I64 a, I64 b) { kn_p[KnFind(a)] = KnFind(b); }
+
+// The bracket, then the Jones polynomial, its value at -1 and the verdict.
+// A strand at place j has two points at each crossing l: (l * s + j) * 2 as
+// it comes in, and that plus 1 as it goes out.
+U0 KnJones()
+{
+  I64 n = kn_n, s = kn_s, st, l, j, i, e, loops, pts = 2 * n * s, k, c, sign = 1, plain = 1;
+  for (e = 0; e < 160; e++) kn_a[e] = 0;
+  for (st = 0; st < 1 << n; st++) {
+    for (j = 0; j < pts; j++) kn_p[j] = j;
+    e = 0;
+    for (l = 0; l < n; l++) {
+      i = kn_g[l];
+      c = 1;
+      if (i < 0) { i = -i; c = -1; }
+      i--;
+      for (j = 0; j < s; j++) {
+        KnJoin((l * s + j) * 2 + 1, ((l + 1) % n * s + j) * 2);
+        if (j != i && j != i + 1) KnJoin((l * s + j) * 2, (l * s + j) * 2 + 1);
+      }
+      if (st >> l & 1) {
+        KnJoin((l * s + i) * 2, (l * s + i + 1) * 2);
+        KnJoin((l * s + i) * 2 + 1, (l * s + i + 1) * 2 + 1);
+        e -= c;
+      } else {
+        KnJoin((l * s + i) * 2, (l * s + i) * 2 + 1);
+        KnJoin((l * s + i + 1) * 2, (l * s + i + 1) * 2 + 1);
+        e += c;
+      }
+    }
+    loops = 0;
+    for (j = 0; j < pts; j++)
+      if (kn_p[j] == j) loops++;
+    for (k = -28; k <= 28; k++) kn_a[80 + e + k] += kn_d[(loops - 1) * 64 + 32 + k];
+  }
+  kn_writhe = 0;
+  for (l = 0; l < n; l++) {
+    if (kn_g[l] > 0) kn_writhe++; else kn_writhe--;
+  }
+  if (kn_writhe & 1) sign = -1;
+  for (k = 0; k < 41; k++) kn_v[k] = 0;
+  kn_det = 0;
+  for (k = -20; k <= 20; k++) {
+    e = -4 * k + 3 * kn_writhe;                 // t^k is A^(-4k), before the writhe is taken off
+    if (e > -80 && e < 80) kn_v[20 + k] = sign * kn_a[80 + e];
+    if (k & 1) kn_det -= kn_v[20 + k]; else kn_det += kn_v[20 + k];
+    if (k && kn_v[20 + k]) plain = 0;
+  }
+  if (kn_det < 0) kn_det = -kn_det;
+  if (kn_v[20] != 1) plain = 0;
+  if (plain && !kn_done) {
+    kn_done = 1;
+    Snd(294); Sleep(90); Snd(392); Sleep(90); Snd(587); Sleep(160); Snd(0);
+  }
+}
+
+U0 KnLoad(I64 which)
+{
+  I64 l;
+  kn_cur = which;
+  kn_n = kn_len[which];
+  kn_s = kn_strands[which];
+  for (l = 0; l < kn_n; l++) kn_g[l] = kn_word[which * 9 + l];
+  kn_sel = 0;
+  kn_passes = 0;
+  kn_done = 0;
+  KnJones;
+}
+
+// ---- drawing ----
+
+// Drawing happens between two steps of the program, at any moment: it has
+// its own variables and only reads the others.
+I64 kn_cx = 0, kn_cy = 0, kn_r0 = 0, kn_dr = 0, kn_half = 0, kn_ink = 0;
+
+// The radius of the strand that enters crossing l at place j, u hundredths
+// of a degree from the middle of the crossing; half is where it starts to move.
+I64 KnRad(I64 l, I64 j, I64 u, I64 half)
+{
+  I64 i = kn_g[l], r0 = kn_r0, dr = kn_dr, f;
+  if (i < 0) i = -i;
+  i--;
+  if (j != i && j != i + 1) return r0 + j * dr;
+  if (u <= -half) f = 0;
+  else if (u >= half) f = 65536;
+  else f = (65536 - Cos((u + half) * 9000 / half)) / 2;
+  if (j == i) return r0 + i * dr + dr * f / 65536;
+  return r0 + (i + 1) * dr - dr * f / 65536;
+}
+
+U0 KnSeg(I64 x0, I64 y0, I64 x1, I64 y1, I64 colour, I64 wide)
+{
+  I64 a, b;
+  for (a = -wide; a <= wide; a++)
+    for (b = -wide; b <= wide; b++)
+      if (a * a + b * b <= wide * wide + 1) Line(x0 + a, y0 + b, x1 + a, y1 + b, colour);
+}
+
+
+// One strand through the sector of crossing l.
+U0 KnStrand(I64 l, I64 j, I64 colour, I64 wide)
+{
+  I64 n = kn_n, sector = 36000 / n, steps = 72 / n, k, u, a, r, x, y, px = 0, py = 0;
+  if (steps < 8) steps = 8;
+  for (k = 0; k <= steps; k++) {
+    u = -sector / 2 + sector * k / steps;
+    a = l * sector - 9000 + u;
+    r = KnRad(l, j, u, kn_half);
+    x = kn_cx + r * Cos(a) / 65536;
+    y = kn_cy + r * Sin(a) / 65536;
+    // The dark edge of the strand on top is only wanted where the two cross.
+    if (k && (wide < 2 || (u <= kn_half && u - sector / steps >= -kn_half))) KnSeg(px, py, x, y, colour, wide);
+    px = x;
+    py = y;
+  }
+}
+
+// A polynomial in t, written out.
+I64 KnPoly(I64 x, I64 y, I64 colour)
+{
+  I64 k, c, first = 1;
+  for (k = -20; k <= 20; k++) {
+    c = kn_v[20 + k];
+    if (!c) continue;
+    if (c < 0) { if (first) x = TlText(x, y, "-", colour); else x = TlText(x, y, " - ", colour); c = -c; }
+    else if (!first) x = TlText(x, y, " + ", colour);
+    first = 0;
+    if (c != 1 || k == 0) x = TlInt(x, y, c, colour);
+    if (k) {
+      x = TlText(x, y, "t", colour);
+      if (k < 0) { x = TlText(x, y, "^-", colour); x = TlInt(x, y, -k, colour); }
+      else if (k > 1) { x = TlText(x, y, "^", colour); x = TlInt(x, y, k, colour); }
+    }
+  }
+  return x;
+}
+
+U0 KnDraw(I64 w, I64 h)
+{
+  I64 l, j, i, x, y, a, over, under, cord = RGB(5, 4, 1), cream = RGB(5, 5, 4), dim = RGB(2, 2, 3), ink = RGB(0, 0, 1);
+  I64 size = h - 96, px, n = kn_n;
+  kn_t++;
+  kn_ink = ink;
+  Rect(0, 0, w, h, ink);
+  TlText(8, 6, "Knots: the cord of eleven knots", cord);
+
+  // The cord: the knots undone, the one in hand, those that remain.
+  for (i = 0; i < 11; i++) {
+    x = 16 + i * 22;
+    Rect(x, 26, 22, 2, RGB(3, 2, 1));
+    if (i < kn_cur || kn_all) { Circle(x, 27, 4, RGB(1, 4, 1)); Circle(x, 27, 2, ink); }
+    else if (i == kn_cur) Circle(x, 27, 5, cord);
+    else Circle(x, 27, 4, RGB(4, 1, 1));
+  }
+
+  if (kn_intro) {
+    TlText(8, 48, "\"And from the evil of the blowers in knots\"  (sura 113, verse 4)", cream);
+    TlText(8, 72, "Tying knots in a cord and blowing on them is the sorcery the", dim);
+    TlText(8, 84, "Quran names. The tradition tells that Labid ibn al-A'sam tied", dim);
+    TlText(8, 96, "eleven knots against the Prophet, over a comb and hairs, and", dim);
+    TlText(8, 108, "hid the cord in the well of Dharwan. The last two suras were", dim);
+    TlText(8, 120, "revealed, eleven verses between them, and with each verse", dim);
+    TlText(8, 132, "recited one knot came loose.", dim);
+    TlText(8, 156, "Here you are the one who unties. Each knot is a true knot;", cream);
+    TlText(8, 168, "its Jones polynomial V(t) tells when it is undone: V(t) = 1.", cream);
+    if (kn_t / 15 % 2) TlText(8, 192, "Press a key", RGB(5, 4, 1));
+    return;
+  }
+  if (kn_all) {
+    TlText(8, 60, "The eleven knots are undone.", RGB(3, 5, 3));
+    TlText(8, 78, "Sura 113, the Daybreak: five verses.", cream);
+    TlText(8, 90, "Sura 114, Mankind: six verses.", cream);
+    TlText(8, 114, "Enter: the cord again   Esc: leave", dim);
+    return;
+  }
+
+  if (size > w / 2 - 20) size = w / 2 - 20;
+  kn_cx = 14 + size / 2;
+  kn_cy = 40 + size / 2;
+  kn_dr = size / 2 * 30 / 100;
+  if (kn_s > 2) kn_dr = size / 2 * 55 / 100 / (kn_s - 1);
+  kn_r0 = size / 2 - 6 - (kn_s - 1) * kn_dr;
+  kn_half = 36000 / n * 32 / 100;
+  if (kn_half > 2600) kn_half = 2600;
+  if (kn_done) cord = RGB(2, 5, 2);
+
+  // The crossing in hand.
+  if (!kn_done) {
+    i = kn_g[kn_sel];
+    if (i < 0) i = -i;
+    a = kn_sel * (36000 / n) - 9000;
+    j = kn_r0 + (i - 1) * kn_dr + kn_dr / 2;
+    Circle(kn_cx + j * Cos(a) / 65536, kn_cy + j * Sin(a) / 65536, kn_dr * 3 / 4 + 4 + kn_t / 8 % 2, RGB(1, 1, 4));
+  }
+  for (l = 0; l < n; l++) {
+    i = kn_g[l];
+    over = 0;
+    if (i < 0) { i = -i; over = 1; }
+    i--;
+    under = i + 1 - over;
+    over = i + over;
+    for (j = 0; j < kn_s; j++)
+      if (j != i && j != i + 1) KnStrand(l, j, cord, 1);
+    KnStrand(l, under, cord, 1);
+    KnStrand(l, over, ink, 4);
+    KnStrand(l, over, cord, 1);
+  }
+
+  px = 14 + size + 20;
+  x = TlText(px, 44, "Knot ", dim);
+  x = TlInt(x, 44, kn_cur + 1, cream);
+  x = TlText(x, 44, " of 11", dim);
+  if (kn_passes == 0) TlText(px, 56, kn_name[kn_cur], cream);
+  else { x = TlText(px, 56, "was: ", dim); TlText(x, 56, kn_name[kn_cur], dim); }
+  x = TlInt(px, 74, n, cream);
+  x = TlText(x, 74, " crossings, ", dim);
+  x = TlInt(x, 74, 1 << n, cream);
+  TlText(x, 74, " states summed", dim);
+  x = TlText(px, 86, "writhe ", dim);
+  if (kn_writhe < 0) x = TlText(x, 86, "-", cream);
+  i = kn_writhe;
+  if (i < 0) i = -i;
+  x = TlInt(x, 86, i, cream);
+  x = TlText(x, 86, "   determinant |V(-1)| = ", dim);
+  TlInt(x, 86, kn_det, cream);
+  if (kn_det % 3 == 0) TlText(px, 98, "It can be coloured with three colours.", dim);
+  else TlText(px, 98, "It cannot be coloured with three colours.", dim);
+  x = TlText(px, 116, "Passes: ", dim);
+  x = TlInt(x, 116, kn_passes, cream);
+  x = TlText(x, 116, "   (it can be done in ", dim);
+  x = TlInt(x, 116, kn_par[kn_cur], cream);
+  TlText(x, 116, ")", dim);
+
+  y = 40 + size + 8;
+  x = TlText(8, y, "V(t) = ", dim);
+  KnPoly(x, y, RGB(5, 4, 1));
+  if (kn_done) {
+    TlText(px, 140, "V(t) = 1: the knot is undone.", RGB(3, 5, 3));
+    TlText(8, y + 14, kn_verse[kn_cur], cream);
+    if (kn_t / 15 % 2) TlText(px, 158, "Enter: the next knot", cream);
+  } else {
+    TlText(8, y + 14, "Still knotted: V(t) is not 1.", RGB(5, 2, 2));
+  }
+  Text(8, h - 10, "Left/Right: crossing  Space: pass the cord the other way  r: again  Esc", dim);
+}
+
+U0 Knots()
+{
+  I64 k;
+  Program("Knots");
+  Cls;
+  KnPowers;
+  kn_all = 0;
+  kn_intro = 1;
+  KnLoad(0);
+  DrawIt(&KnDraw);
+  while (1) {
+    k = GetChar;
+    if (k == 27) break;
+    if (kn_intro) { kn_intro = 0; continue; }
+    if (kn_all) {
+      if (k == 10) { kn_all = 0; KnLoad(0); }
+      continue;
+    }
+    if (k == 'r') KnLoad(kn_cur);
+    if (kn_done) {
+      if (k == 10 || k == ' ') {
+        if (kn_cur == 10) kn_all = 1; else KnLoad(kn_cur + 1);
+      }
+      continue;
+    }
+    if (k == 130) kn_sel = (kn_sel + kn_n - 1) % kn_n;
+    if (k == 131) kn_sel = (kn_sel + 1) % kn_n;
+    if (k == ' ' || k == 10) {
+      kn_g[kn_sel] = -kn_g[kn_sel];
+      kn_passes++;
+      KnJones;
+    }
+  }
+  DrawIt(0);
+}
+

@@ -1,0 +1,369 @@
+// Lila: the night of the seven colours, as a Markov decision process.
+//
+// In the Gnawa tradition of Morocco the mlouk, the spirits, are called one
+// after the other through a night of music, each with its colour, its incense
+// and its veil: Sidi Abdelkader Jilali in white, Bouderbala in patches, Sidi
+// Moussa in blue, Bacha Hammou in red, Sidi Mimoun in black, Lalla Aicha,
+// the Chorfa in green and Lalla Mira in yellow. The names, colours and order
+// are the tradition's; the chances below are this program's own invention.
+//
+// A state is the spirit that is present and its mood (restless, listening,
+// appeased). Six acts are possible; each leads to the next state by chance,
+// and costs a little of the night. Reaching dawn is worth 100, a broken
+// trance -100. The program solves Bellman's equation
+//     V(s) = max over acts a of  sum over s' of P(s' | s, a) (r + g V(s'))
+// by repeated sweeps, shows the values settle, and then knows the best act
+// in every state. Values are kept in thousandths; g is 0.97.
+I64 ll_f[32], ll_temper[8], ll_name[8], ll_col[8], ll_act[6], ll_letter[6];
+I64 ll_v[26], ll_old[26], ll_pol[26], ll_win[26], ll_q[6];
+I64 ll_ns[4], ll_np[4], ll_nr[4], ll_nn = 0;
+I64 ll_sweep = 0, ll_delta = 0, ll_done = 0, ll_t = 0;
+I64 ll_s = 1, ll_steps = 0, ll_won = 0, ll_lost = 0, ll_auto = 0, ll_beat = 0, ll_msg = "", ll_last = -1;
+
+// The music: a guembri line on the pentatonic scale of D, a call and its
+// answer, sixteen steps each; 0 is a rest. Each note is plucked: it sounds
+// for part of its step and stops. The pace quickens as the night goes on,
+// and when the spirit is restless or the rhythm is played.
+I64 ll_tune[32], ll_music = 1, ll_step = 0, ll_due = 0, ll_off = 0, ll_on = 0;
+U0 LlBar(I64 i, I64 a, I64 b, I64 c, I64 d) { ll_tune[i] = a; ll_tune[i + 1] = b; ll_tune[i + 2] = c; ll_tune[i + 3] = d; }
+LlBar(0, 147, 0, 147, 220);  LlBar(4, 196, 0, 175, 147);
+LlBar(8, 131, 0, 147, 175);  LlBar(12, 147, 0, 0, 220);
+LlBar(16, 262, 0, 220, 196); LlBar(20, 220, 0, 175, 147);
+LlBar(24, 175, 0, 196, 147); LlBar(28, 131, 147, 0, 0);
+
+U0 LlMusic()
+{
+  I64 now = Ticks, unit, f;
+  if (!ll_music || ll_s >= 24) {
+    if (ll_on) { Snd(0); ll_on = 0; }
+    ll_due = 0;
+    return;
+  }
+  if (ll_on && now >= ll_off) { Snd(0); ll_on = 0; }
+  if (now < ll_due) return;
+  unit = 170 - 8 * (ll_s / 3);
+  if (ll_s % 3 == 0) unit -= 20;
+  if (ll_beat > 0) unit = unit * 2 / 3;
+  f = ll_tune[ll_step % 32];
+  ll_step++;
+  ll_due = now + unit;
+  ll_off = now + unit * 2 / 3;
+  if (f) { Snd(f); ll_on = 1; }
+}
+
+U0 LlSpirit(I64 k, U8 *name, I64 colour, I64 temper) { ll_name[k] = name; ll_col[k] = colour; ll_temper[k] = temper; }
+U0 LlLikes(I64 k, I64 rhythm, I64 jawi, I64 veil, I64 gift)
+{
+  ll_f[k * 4] = rhythm; ll_f[k * 4 + 1] = jawi; ll_f[k * 4 + 2] = veil; ll_f[k * 4 + 3] = gift;
+}
+// How restless each one arrives, and what it likes, from 0 to 3: its rhythm
+// on the guembri, its benzoin, its veil, a gift (milk, henna, sweets).
+LlSpirit(0, "Jilali", RGB(5, 5, 5), 15);        LlLikes(0, 2, 3, 2, 1);
+LlSpirit(1, "Bouderbala", RGB(4, 3, 5), 20);    LlLikes(1, 3, 1, 2, 3);
+LlSpirit(2, "Sidi Moussa", RGB(1, 3, 5), 25);   LlLikes(2, 2, 2, 3, 1);
+LlSpirit(3, "Bacha Hammou", RGB(5, 0, 0), 55);  LlLikes(3, 3, 2, 3, 0);
+LlSpirit(4, "Sidi Mimoun", RGB(2, 2, 2), 45);   LlLikes(4, 2, 3, 2, 1);
+LlSpirit(5, "Lalla Aicha", RGB(4, 0, 2), 60);   LlLikes(5, 1, 3, 1, 3);
+LlSpirit(6, "Chorfa", RGB(0, 4, 1), 10);        LlLikes(6, 2, 2, 2, 2);
+LlSpirit(7, "Lalla Mira", RGB(5, 5, 0), 30);    LlLikes(7, 2, 1, 2, 3);
+ll_act[0] = "Rhythm"; ll_act[1] = "Jawi"; ll_act[2] = "Veil"; ll_act[3] = "Gift";
+ll_act[4] = "Flower water"; ll_act[5] = "Next spirit";
+ll_letter[0] = 'R'; ll_letter[1] = 'J'; ll_letter[2] = 'V'; ll_letter[3] = 'G'; ll_letter[4] = 'W'; ll_letter[5] = 'N';
+
+U0 LlOut(I64 s, I64 p, I64 r)
+{
+  if (p <= 0) return;
+  ll_ns[ll_nn] = s; ll_np[ll_nn] = p; ll_nr[ll_nn] = r;
+  ll_nn++;
+}
+
+// What act a may lead to from state s: states, chances out of 100, rewards.
+// States 0 to 23 are spirit * 3 + mood; 24 is dawn, 25 the broken trance.
+U0 LlStep(I64 s, I64 a)
+{
+  I64 k = s / 3, m = s % 3, f, up, down, cost = -2, brk, restless, rest;
+  ll_nn = 0;
+  if (a < 4) {
+    f = ll_f[k * 4 + a];
+    up = 15 + 22 * f;
+    down = 30 - 9 * f;
+    if (a == 3) cost = -4;
+    if (m == 2) { LlOut(s, 100 - down, cost); LlOut(s - 1, down, cost); return; }
+    LlOut(s + 1, up, cost);
+    LlOut(s, 100 - up - down, cost);
+    if (m == 0) LlOut(25, down, -100); else LlOut(s - 1, down, cost);
+    return;
+  }
+  if (a == 4) {                         // orange-flower water calms, slowly
+    if (m == 0) { LlOut(s + 1, 65, -5); LlOut(s, 35, -5); }
+    else LlOut(s, 100, -5);
+    return;
+  }
+  brk = 0;                              // moving on before the spirit is appeased is a risk
+  if (m == 1) brk = 15;
+  if (m == 0) brk = 60;
+  rest = 100 - brk;
+  LlOut(25, brk, -100);
+  if (k == 7) { LlOut(24, rest, 100); return; }
+  restless = ll_temper[k + 1];
+  if (m < 2) restless += 30;
+  LlOut(k * 3 + 3, rest * restless / 100, cost);
+  LlOut(k * 3 + 4, rest - rest * restless / 100, cost);
+}
+
+I64 LlQ(I64 s, I64 a)
+{
+  I64 i, q = 0;
+  LlStep(s, a);
+  for (i = 0; i < ll_nn; i++) q += ll_np[i] * (ll_nr[i] * 1000 + ll_v[ll_ns[i]] * 97 / 100);
+  return q / 100;
+}
+
+U0 LlReset()
+{
+  I64 s;
+  for (s = 0; s < 26; s++) { ll_v[s] = 0; ll_pol[s] = 0; ll_win[s] = 0; }
+  ll_sweep = 0;
+  ll_done = 0;
+  ll_delta = 0;
+}
+
+// One sweep of value iteration over every state.
+U0 LlSweep()
+{
+  I64 s, a, q, best, d, i, n;
+  for (s = 0; s < 24; s++) ll_old[s] = ll_v[s];
+  ll_delta = 0;
+  for (s = 0; s < 24; s++) {
+    best = -100000000;
+    for (a = 0; a < 6; a++) {
+      LlStep(s, a);
+      q = 0;
+      for (i = 0; i < ll_nn; i++) q += ll_np[i] * (ll_nr[i] * 1000 + ll_old[ll_ns[i]] * 97 / 100);
+      q = q / 100;
+      if (q > best) { best = q; ll_pol[s] = a; }
+    }
+    d = best - ll_old[s];
+    if (d < 0) d = -d;
+    if (d > ll_delta) ll_delta = d;
+    ll_v[s] = best;
+  }
+  ll_sweep++;
+  if (ll_delta < 10) {
+    // Settled. How often does the best play see the dawn? The same sweeps,
+    // on the chance of success alone.
+    ll_done = 1;
+    ll_win[24] = 100000;
+    for (n = 0; n < 400; n++)
+      for (s = 0; s < 24; s++) {
+        LlStep(s, ll_pol[s]);
+        q = 0;
+        for (i = 0; i < ll_nn; i++) q += ll_np[i] * ll_win[ll_ns[i]];
+        ll_win[s] = q / 100;
+      }
+  }
+}
+
+// Do act a in the night being played; chance decides what follows.
+U0 LlPlay(I64 a)
+{
+  I64 r = Rand % 100, i, from = ll_s;
+  if (ll_s >= 24) return;
+  LlStep(ll_s, a);
+  for (i = 0; i < ll_nn; i++) {
+    if (r < ll_np[i]) break;
+    r -= ll_np[i];
+  }
+  if (i >= ll_nn) i = ll_nn - 1;
+  ll_s = ll_ns[i];
+  ll_steps++;
+  ll_last = a;
+  if (a == 0) ll_beat = 90;
+  if (ll_s == 24) { ll_won++; ll_msg = "Dawn. The night is complete."; }
+  else if (ll_s == 25) { ll_lost++; ll_msg = "The trance is broken."; }
+  else if (ll_s / 3 != from / 3) ll_msg = "The next spirit is called.";
+  else if (ll_s > from) ll_msg = "It is pleased.";
+  else if (ll_s < from) ll_msg = "It grows restless.";
+  else ll_msg = "Nothing changes.";
+}
+
+U0 LlNight()
+{
+  ll_s = 1;
+  if (Rand % 100 < ll_temper[0]) ll_s = 0;
+  ll_steps = 0;
+  ll_last = -1;
+  ll_msg = "The night begins in white.";
+}
+
+// A value in thousandths, as -12.3.
+I64 LlVal(I64 x, I64 y, I64 v, I64 colour)
+{
+  if (v < 0) { x = TlText(x, y, "-", colour); v = -v; }
+  x = TlInt(x, y, v / 1000, colour);
+  x = TlText(x, y, ".", colour);
+  return TlInt(x, y, v / 100 % 10, colour);
+}
+
+U0 LlDraw(I64 w, I64 h)
+{
+  I64 s, k, m, a, x, y, v, best, c, rh = (h - 76) / 9, cw = 52, x0 = 116, px = 284;
+  I64 gold = RGB(5, 4, 1), cream = RGB(5, 5, 4), dim = RGB(2, 2, 3), ink = RGB(0, 0, 1), cx, cy, r, i;
+  ll_t++;
+  if (rh < 12) rh = 12;
+  if (rh > 34) rh = 34;
+  Rect(0, 0, w, h, ink);
+
+  if (ll_beat > 0) ll_beat--;
+
+  TlText(8, 6, "Lila: the night of the seven colours", gold);
+  TlText(x0, 22, "rest.", dim);
+  TlText(x0 + cw, 22, "listen", dim);
+  TlText(x0 + 2 * cw, 22, "appeas", dim);
+
+  // The table: one row for each spirit, a column for each mood. A cell
+  // shows what the state is worth, by colour and number, and the best act.
+  for (s = 0; s < 24; s++) {
+    k = s / 3;
+    m = s % 3;
+    x = x0 + m * cw;
+    y = 34 + k * rh;
+    if (m == 0) {
+      Rect(8, y + 2, 4, rh - 5, ll_col[k]);
+      TlText(16, y + rh / 2 - 4, ll_name[k], cream);
+    }
+    v = ll_v[s] / 20000;                // -100 to 100 becomes -5 to 5
+    if (v > 5) v = 5;
+    if (v < -5) v = -5;
+    if (v >= 0) Rect(x, y, cw - 2, rh - 2, RGB(0, 1 + v * 3 / 5, 2 - v / 3));
+    else Rect(x, y, cw - 2, rh - 2, RGB(1 - v * 4 / 5, 0, 1));
+    v = ll_v[s] / 1000;
+    c = x + 2;
+    if (v < 0) { c = TlText(c, y + rh / 2 - 4, "-", cream); v = -v; }
+    TlInt(c, y + rh / 2 - 4, v, cream);
+    tl_ch = ll_letter[ll_pol[s]];
+    Text(x + cw - 12, y + rh / 2 - 4, &tl_ch, gold);
+    if (s == ll_s) {
+      Rect(x - 1, y - 1, cw, 1, cream); Rect(x - 1, y + rh - 2, cw, 1, cream);
+      Rect(x - 1, y - 1, 1, rh, cream); Rect(x + cw - 2, y - 1, 1, rh, cream);
+    }
+  }
+  y = 36 + 8 * rh;
+  x = TlText(8, y, "sweep ", dim);
+  x = TlInt(x, y, ll_sweep, cream);
+  x = TlText(x, y, "  change ", dim);
+  x = LlVal(x, y, ll_delta, cream);
+  if (ll_done) {
+    TlText(x + 8, y, "settled", RGB(3, 5, 3));
+    x = TlText(8, y + 11, "Best play sees the dawn ", dim);
+    x = TlInt(x, y + 11, ll_win[1] / 1000, gold);
+    x = TlText(x, y + 11, ".", gold);
+    x = TlInt(x, y + 11, ll_win[1] / 100 % 10, gold);
+    TlText(x, y + 11, "% of nights", dim);
+  }
+
+  // The spirit that is present: a flame of its colour, calmer as it is appeased.
+  if (px > w - 200) px = w - 200;
+  cx = px + (w - px) / 2;
+  r = rh * 5 / 4;
+  cy = 36 + 2 * r;
+  if (ll_s < 24) {
+    k = ll_s / 3;
+    m = ll_s % 3;
+    for (i = 0; i < 8; i++) {
+      c = ll_col[i];
+      if (i > k) c = RGB(1, 1, 2);
+      Circle(px + 12 + i * ((w - px - 24) / 7), 24, 3 + (i == k), c);
+    }
+    v = r;
+    if (m == 0) v = r - 6 + (ll_t * 7 + ll_t / 3) % 9;
+    if (m == 1) v = r - 3 + ll_t / 6 % 4;
+    c = ll_col[k];
+    if (k == 1) c = RGB(1 + ll_t / 10 % 5, 2 + ll_t / 14 % 4, 5 - ll_t / 9 % 4);
+    Circle(cx, cy, v, RGB(1, 1, 2));
+    Circle(cx, cy, v - 3, c);
+    Pen(c);
+    Tri(cx - v + 4, cy - v / 3, cx + v - 4, cy - v / 3, cx + (m == 0) * ((ll_t * 5) % 9 - 4), cy - v * 2);
+    Circle(cx, cy + 2, v / 2, RGB(5, 5, 4));
+    y = cy + r + 6;
+    Text(cx - StrLen(ll_name[k]) * 4, y, ll_name[k], cream);
+    if (m == 0) Text(cx - 32, y + 10, "restless", RGB(5, 2, 2));
+    if (m == 1) Text(cx - 36, y + 10, "listening", RGB(4, 4, 5));
+    if (m == 2) Text(cx - 32, y + 10, "appeased", RGB(3, 5, 3));
+  } else {
+    if (ll_s == 24) { Circle(cx, cy + r, r + 8, RGB(5, 3, 0)); Circle(cx, cy + r, r, RGB(5, 5, 2)); Rect(px, cy + r, w - px, r + 12, ink); }
+    else { Circle(cx, cy, r, RGB(1, 1, 1)); Rect(cx - r, cy - 1, 2 * r, 3, RGB(5, 0, 0)); }
+  }
+  y = cy + r + 30;
+  Text(px, y, ll_msg, gold);
+
+  // What each act is worth here: the six terms Bellman's equation chooses from.
+  y += 14;
+  if (ll_s < 24) {
+    best = -100000000;
+    for (a = 0; a < 6; a++)
+      if (ll_q[a] > best) best = ll_q[a];
+    for (a = 0; a < 6; a++) {
+      c = dim;
+      if (ll_q[a] == best) c = gold;
+      if (a == ll_last) Rect(px - 3, y + a * 10 - 1, 2, 9, cream);
+      x = TlInt(px, y + a * 10, a + 1, cream);
+      TlText(x + 8, y + a * 10, ll_act[a], c);
+      v = (ll_q[a] + 100000) * 40 / 200000;
+      if (v < 0) v = 0;
+      if (v > 40) v = 40;
+      Rect(px + 120, y + a * 10 + 1, v, 6, c);
+      LlVal(px + 166, y + a * 10, ll_q[a], c);
+    }
+  } else {
+    Text(px, y, "r: another night", cream);
+  }
+  y = h - 22;
+  x = TlText(px, y, "Nights won ", dim);
+  x = TlInt(x, y, ll_won, RGB(3, 5, 3));
+  x = TlText(x, y, " lost ", dim);
+  TlInt(x, y, ll_lost, RGB(5, 2, 2));
+  if (ll_auto) TlText(8, y, "The best play is playing.", RGB(3, 5, 3));
+  if (!ll_music) TlText(8, y - 11, "Music off.", dim);
+  Text(8, h - 10, "1-6: act  a: best play  r: new night  v: solve  m: music  Esc", dim);
+}
+
+U0 Lila()
+{
+  I64 k, a, due = 0, sweep = 0;
+  Program("Lila");
+  Cls;
+  Seed(Ticks * 7919 + TaskTime(TaskSelf) + 1);
+  LlReset;
+  LlNight;
+  ll_won = 0;
+  ll_lost = 0;
+  ll_auto = 0;
+  ll_step = 0;
+  ll_due = 0;
+  DrawIt(&LlDraw);
+  while (1) {
+    k = KeyHit;
+    if (k == 27) break;
+    if (k >= '1' && k <= '6') { ll_auto = 0; LlPlay(k - '1'); }
+    if (k == 'r') LlNight;
+    if (k == 'v') LlReset;
+    if (k == 'm') ll_music = !ll_music;
+    if (k == 'a') { ll_auto = !ll_auto; due = Ticks + 400; }
+    // Left to itself, the best play acts, and begins a new night after each end.
+    if (ll_auto && ll_done && Ticks >= due) {
+      due = Ticks + 700;
+      if (ll_s >= 24) LlNight; else LlPlay(ll_pol[ll_s]);
+    }
+    // The solving and the worth of each act are worked out here, not while
+    // drawing: drawing can come in the middle of a step.
+    if (!ll_done && Ticks >= sweep) { sweep = Ticks + 120; LlSweep; }
+    if (ll_s < 24)
+      for (a = 0; a < 6; a++) ll_q[a] = LlQ(ll_s, a);
+    LlMusic;
+    Sleep(15);
+  }
+  DrawIt(0);
+  Snd(0);
+}
+

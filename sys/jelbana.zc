@@ -1,0 +1,149 @@
+// Jelbana: POKER JELBANA, drawn with lines, flies past a listener and sings
+// with the Doppler effect.
+//
+// The text moves at 0.55 c, c being the speed of the waves. Every 120 ms it
+// sends out a wavefront, a circle that grows at speed c from where the text
+// was: the circles crowd ahead of it and spread behind. What the listener
+// hears now left the text earlier, at the time te solving
+//     c (t - te) = |source(te) - listener|,
+// and its pitch is f0 c / (c + v_r), v_r being how fast the text was moving
+// away at te. The colour shifts the same way: blue coming, red going.
+I64 pj_s[400], pj_first[10], pj_cnt[10], pj_ns = 0, pj_txt[13];
+I64 pj_ex[40], pj_ey[40], pj_et[40], pj_head = 0, pj_next = 0, pj_start = 0, pj_sound = 1, pj_f = 0;
+I64 pj_sx = 0, pj_te = 0, pj_vr = 0, pj_span = 0, pj_x0 = 0;
+
+U0 PjS(I64 id, I64 x1, I64 y1, I64 x2, I64 y2)
+{
+  if (pj_cnt[id] == 0) pj_first[id] = pj_ns;
+  pj_s[pj_ns * 4] = x1; pj_s[pj_ns * 4 + 1] = y1; pj_s[pj_ns * 4 + 2] = x2; pj_s[pj_ns * 4 + 3] = y2;
+  pj_ns++;
+  pj_cnt[id]++;
+}
+// The letters on a grid 4 wide and 6 tall: P O K E R J L B A N.
+PjS(0, 0, 6, 0, 0); PjS(0, 0, 0, 3, 0); PjS(0, 3, 0, 4, 1); PjS(0, 4, 1, 4, 2); PjS(0, 4, 2, 3, 3); PjS(0, 3, 3, 0, 3);
+PjS(1, 1, 0, 3, 0); PjS(1, 3, 0, 4, 1); PjS(1, 4, 1, 4, 5); PjS(1, 4, 5, 3, 6);
+PjS(1, 3, 6, 1, 6); PjS(1, 1, 6, 0, 5); PjS(1, 0, 5, 0, 1); PjS(1, 0, 1, 1, 0);
+PjS(2, 0, 0, 0, 6); PjS(2, 4, 0, 0, 3); PjS(2, 0, 3, 4, 6);
+PjS(3, 4, 0, 0, 0); PjS(3, 0, 0, 0, 6); PjS(3, 0, 6, 4, 6); PjS(3, 0, 3, 3, 3);
+PjS(4, 0, 6, 0, 0); PjS(4, 0, 0, 3, 0); PjS(4, 3, 0, 4, 1); PjS(4, 4, 1, 4, 2); PjS(4, 4, 2, 3, 3); PjS(4, 3, 3, 0, 3); PjS(4, 2, 3, 4, 6);
+PjS(5, 1, 0, 4, 0); PjS(5, 3, 0, 3, 5); PjS(5, 3, 5, 2, 6); PjS(5, 2, 6, 1, 6); PjS(5, 1, 6, 0, 5);
+PjS(6, 0, 0, 0, 6); PjS(6, 0, 6, 4, 6);
+PjS(7, 0, 0, 0, 6); PjS(7, 0, 0, 3, 0); PjS(7, 3, 0, 4, 1); PjS(7, 4, 1, 4, 2); PjS(7, 4, 2, 3, 3);
+PjS(7, 0, 3, 3, 3); PjS(7, 3, 3, 4, 4); PjS(7, 4, 4, 4, 5); PjS(7, 4, 5, 3, 6); PjS(7, 3, 6, 0, 6);
+PjS(8, 0, 6, 2, 0); PjS(8, 2, 0, 4, 6); PjS(8, 1, 3, 3, 3);
+PjS(9, 0, 6, 0, 0); PjS(9, 0, 0, 4, 6); PjS(9, 4, 6, 4, 0);
+pj_txt[0] = 0; pj_txt[1] = 1; pj_txt[2] = 2; pj_txt[3] = 3; pj_txt[4] = 4; pj_txt[5] = -1; pj_txt[6] = 5;
+pj_txt[7] = 3; pj_txt[8] = 6; pj_txt[9] = 7; pj_txt[10] = 8; pj_txt[11] = 9; pj_txt[12] = 8;
+
+U0 PjSeg(I64 x0, I64 y0, I64 x1, I64 y1, I64 colour)
+{
+  Line(x0, y0, x1, y1, colour);
+  Line(x0 + 1, y0, x1 + 1, y1, colour);
+  Line(x0, y0 + 1, x1, y1 + 1, colour);
+}
+
+// Where the text is at time t (ms), in pixels: it crosses and comes back round.
+I64 PjX(I64 t, I64 v) { return pj_x0 + (v * t / 1000) % pj_span; }
+
+U0 PjRing(I64 cx, I64 cy, I64 r, I64 colour)
+{
+  I64 i, px = cx + r, py = cy, x, y;
+  for (i = 1; i <= 40; i++) {
+    x = cx + r * Cos(i * 900) / 65536;
+    y = cy + r * Sin(i * 900) / 65536;
+    Line(px, py, x, y, colour);
+    px = x;
+    py = y;
+  }
+}
+
+U0 PjDraw(I64 w, I64 h)
+{
+  I64 c = w * 1000 / 1500, v = c * 55 / 100, t = Ticks - pj_start, sy = h * 30 / 100, lx = w / 2, ly = h * 78 / 100;
+  I64 u = w / 210, i, k, j, a, x, y, bx, by, r, te, dx, dy, s, colour, f0 = 330, ink = RGB(0, 0, 1);
+  if (u < 2) u = 2;
+  pj_span = w * 18 / 10;
+  pj_x0 = -w * 4 / 10;
+  Rect(0, 0, w, h, ink);
+
+  // A wavefront every 120 ms, from where the text is.
+  if (Ticks >= pj_next) {
+    pj_next = Ticks + 120;
+    pj_ex[pj_head] = PjX(t, v);
+    pj_ey[pj_head] = sy;
+    pj_et[pj_head] = t;
+    pj_head = (pj_head + 1) % 40;
+  }
+  for (i = 0; i < 40; i++) {
+    if (!pj_et[i] && i) continue;
+    r = c * (t - pj_et[i]) / 1000;
+    if (r <= 0 || r > w) continue;
+    k = 5 - r * 5 / w;
+    PjRing(pj_ex[i], pj_ey[i], r, RGB(0, k / 2, k));
+  }
+
+  // What is heard now was sent at te.
+  te = t;
+  for (k = 0; k < 6; k++) {
+    dx = PjX(te, v) - lx;
+    dy = sy - ly;
+    te = t - Sqrt(dx * dx + dy * dy) * 1000 / c;
+  }
+  dx = PjX(te, v) - lx;
+  r = Sqrt(dx * dx + (sy - ly) * (sy - ly));
+  if (r < 1) r = 1;
+  pj_vr = v * dx / r;                                  // how fast it moved away, then
+  pj_f = f0 * c / (c + pj_vr);
+  pj_sx = PjX(te, v);
+  if (pj_sound) Snd(pj_f); else Snd(0);
+
+  // The colour of the text, shifted as the sound is.
+  s = pj_f * 100 / f0;
+  if (s >= 100) { a = (s - 100) / 20; if (a > 5) a = 5; colour = RGB(5 - a, 5 - a / 2, 5); }
+  else { a = (100 - s) / 6; if (a > 5) a = 5; colour = RGB(5, 5 - a, 5 - a); }
+
+  // The text, drawn with lines, centred where it is now.
+  bx = PjX(t, v) - 13 * 6 * u / 2;
+  by = sy - 3 * u;
+  for (i = 0; i < 13; i++) {
+    k = pj_txt[i];
+    if (k >= 0)
+      for (j = pj_first[k]; j < pj_first[k] + pj_cnt[k]; j++)
+        PjSeg(bx + pj_s[j * 4] * u, by + pj_s[j * 4 + 1] * u, bx + pj_s[j * 4 + 2] * u, by + pj_s[j * 4 + 3] * u, colour);
+    bx += 6 * u;
+  }
+  // Where the sound being heard was sent from, and the listener.
+  Circle(pj_sx, sy + 4 * u + 6, 4, RGB(5, 4, 1));
+  Line(pj_sx, sy + 4 * u + 6, lx, ly, RGB(1, 1, 2));
+  Circle(lx, ly, 9, RGB(5, 5, 4));
+  Circle(lx, ly, 5, ink);
+  Text(lx - 24, ly + 14, "listener", RGB(3, 3, 4));
+
+  y = h - 34;
+  x = TlText(8, y, "v = 0.55 c   heard: ", RGB(2, 2, 3));
+  x = TlInt(x, y, pj_f, RGB(5, 4, 1));
+  x = TlText(x, y, " Hz   (sent at ", RGB(2, 2, 3));
+  x = TlInt(x, y, f0, RGB(5, 5, 4));
+  TlText(x, y, " Hz)", RGB(2, 2, 3));
+  if (pj_vr < 0) TlText(8, y + 12, "Coming: waves crowd, pitch up, blue.", RGB(3, 4, 5));
+  else TlText(8, y + 12, "Going: waves spread, pitch down, red.", RGB(5, 3, 3));
+  Text(8, h - 10, "m: sound on or off   Esc: leave", RGB(2, 2, 3));
+}
+
+U0 Jelbana()
+{
+  I64 k, i;
+  Program("Jelbana");
+  Cls;
+  for (i = 0; i < 40; i++) pj_et[i] = 0;
+  pj_start = Ticks;
+  pj_next = 0;
+  DrawIt(&PjDraw);
+  while (1) {
+    k = GetChar;
+    if (k == 27) break;
+    if (k == 'm') pj_sound = !pj_sound;
+  }
+  DrawIt(0);
+  Snd(0);
+}
