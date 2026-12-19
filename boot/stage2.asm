@@ -1,7 +1,7 @@
 ; Stage 2: everything that needs the BIOS, then the jump to 64-bit mode.
 ;
 ; Leaves behind for the kernel:
-;   0x0500  the BIOS 8x8 font, 128 glyphs
+;   0x0500  the BIOS 8x8 font, 256 glyphs: ASCII, then the accented letters of code page 437
 ;   0x1000  page tables (identity map of the first 4 GiB, 2 MiB pages)
 ;   0x7000  memory map: dword count, then 24-byte E820 entries from 0x7008
 ;   0x7400  VBE mode information block for the video mode that was set
@@ -63,6 +63,24 @@ stage2:
     xor ax, ax
     mov es, ax
     mov di, FONT
+    mov cx, 1024
+    cld
+    rep movsb
+    pop es
+    pop ds
+
+    ; --- and its upper half, 128 to 255: e acute, a grave, c cedilla... ---
+    push ds
+    push es
+    mov ax, 0x1130
+    mov bh, 0x04
+    int 0x10                            ; ES:BP -> glyphs 128 to 255
+    push es
+    pop ds
+    mov si, bp
+    xor ax, ax
+    mov es, ax
+    mov di, FONT + 1024
     mov cx, 1024
     cld
     rep movsb

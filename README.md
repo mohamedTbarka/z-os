@@ -286,7 +286,7 @@ How it works:
 
 | Address | Contents |
 |---|---|
-| `0x0500` | 8x8 font copied from the video ROM |
+| `0x0500` | 8x8 font copied from the video ROM, 256 glyphs (code page 437) |
 | `0x1000`-`0x6FFF` | Page tables: first 4 GiB mapped one-to-one |
 | `0x7000` | BIOS memory map |
 | `0x7400` | Information on the video mode that was set |

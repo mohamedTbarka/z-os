@@ -7,7 +7,7 @@
 
 #include "k.h"
 
-#define FONT ((const u8 *)0x500)        /* 8x8 ROM font copied by stage 2 */
+#define FONT ((const u8 *)0x500)        /* 8x8 ROM font, 256 glyphs, copied by stage 2 */
 #define VBEINFO ((const u8 *)0x7400)
 
 #define ONES 0x0101010101010101UL
@@ -239,7 +239,7 @@ void gfx_circle(DC *dc, i64 x, i64 y, i64 r, i64 c)
 
 void gfx_char(DC *dc, i64 x, i64 y, int ch, int fg, int bg)
 {
-    const u8 *glyph = FONT + (ch & 127) * 8;
+    const u8 *glyph = FONT + (ch & 255) * 8;
     i64 px = x + dc->ox, py = y + dc->oy;
 
     if (px >= dc->x0 && px + CELL <= dc->x1 && py >= dc->y0 && py + CELL <= dc->y1 && bg >= 0) {
