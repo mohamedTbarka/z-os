@@ -1,0 +1,800 @@
+// Mlouk: the daemons of Z, after the spirits of the Gnawa lila.
+//
+// In a lila the mlouk come one after the other, each called by its music,
+// its colour and its incense, and each has its own nature. Here each one is a
+// task without a window that does one job for the whole system, and its job
+// follows its nature. Its lozenge, in its colour, sits in the top bar; what
+// it says shows there for a while and stays in the diwan.
+//
+//   Chamharouch  the king and judge of the djinn: brings back those who fall
+//   Jilali       white, who opens the lila: opens each thing at its hour
+//   Bouderbala   of the patched cloak: carries files to Linux, piece by piece
+//   Moussa       blue, of the sea: keeps the sea of memory
+//   Hammou       red, of the knife: watches the programs that eat the processor
+//   Mimoun       black: keeps the night, a veil when nobody is there
+//   Chorfa       green, of the lineage: keep the kernel as it was born
+//   Mira         yellow, of joy: sings for everyone
+//   Malika       violet, of perfume: incense on the desktop
+//   Aicha        of the river: stirs Rand with the rhythm of your hands
+//
+// The names and natures are the tradition's; the jobs are this program's
+// own reading of them.
+
+I64 mk_n = 0, mk_name[12], mk_fn[12], mk_col[12], mk_role[12], mk_tune[12];
+I64 mk_slot[12], mk_gone[12], mk_falls[12], mk_strikes[12], mk_fell[12], mk_due[12];
+I64 mk_buf[12], mk_stat[12], mk_words[12], mk_quiet = 0;   // mk_gone: 1 released, 2 banished
+
+I64 MkFind(U8 *name)
+{
+  I64 k;
+  for (k = 0; k < mk_n; k++)
+    if (!StrCmp(mk_name[k], name)) return k;
+  return -1;
+}
+
+// Register a mlk: its name, its function, its colour (-1: every colour), what
+// it does, and its music. Chamharouch calls it if the lila is open.
+I64 Mlk(U8 *name, I64 fn, I64 colour, U8 *role, U8 *tune)
+{
+  I64 k = MkFind(name);
+  U8 *s;
+  if (k < 0) {
+    if (mk_n == 12) return -1;
+    k = mk_n;
+    mk_n++;
+    mk_slot[k] = -1;
+    mk_buf[k] = MAlloc(160);
+    mk_stat[k] = MAlloc(96);
+    mk_words[k] = MAlloc(64);
+    s = mk_stat[k];
+    s[0] = 0;
+    s = mk_words[k];
+    s[0] = 0;
+  }
+  mk_name[k] = name;
+  mk_fn[k] = fn;
+  mk_col[k] = colour;
+  mk_role[k] = role;
+  mk_tune[k] = tune;
+  return k;
+}
+
+I64 MkAlive(I64 k)
+{
+  I64 s = mk_slot[k], n;
+  if (k < 0 || s < 0) return 0;
+  n = TaskName(s);
+  if (!n || TaskState(s) == 3 || !TaskDaemon(s)) return 0;
+  return !StrCmp(n, mk_name[k]);
+}
+
+U0 MkWake(I64 k)
+{
+  mk_due[k] = 0;
+  mk_slot[k] = Daemon(mk_name[k], mk_fn[k], mk_col[k]);
+}
+
+// What a mlk says, and what it is doing now (shown by Mlouk;).
+U0 MkSay(I64 k, U8 *f, I64 a, I64 b, I64 c)
+{
+  StrPrint(mk_buf[k], 160, f, a, b, c);
+  Say(mk_buf[k]);
+}
+
+U0 MkStat(I64 k, U8 *f, I64 a, I64 b, I64 c) { StrPrint(mk_stat[k], 96, f, a, b, c); }
+
+I64 MkCount(I64 what)
+{
+  I64 k, n = 0;
+  for (k = 0; k < mk_n; k++) {
+    if (what == 0 && MkAlive(k)) n++;
+    if (what == 1) n += mk_falls[k];
+    if (what == 2 && mk_gone[k] == 2) n++;
+  }
+  return n;
+}
+
+// A lozenge, as in the top bar.
+U0 MkLoz(I64 x, I64 y, I64 r, I64 c)
+{
+  I64 i;
+  for (i = 0; i < r; i++) {
+    Rect(x - i, y - r + i, 2 * i + 1, 1, c);
+    Rect(x - i, y + r - i, 2 * i + 1, 1, c);
+  }
+  Rect(x - r, y, 2 * r + 1, 1, c);
+}
+
+// ---- Mira, yellow, of joy: she sings for everyone ----
+//
+// Sing("D4 F4 G4 A4*"); a note is a letter, # for sharp, the octave, then * to
+// double it or / to halve it; - is a rest. The scale of the guembri is the
+// pentatonic of D: D F G A C.
+
+I64 mi_f[256], mi_d[256], mi_head = 0, mi_tail = 0, mi_sung = 0;
+I64 mi_semi[7], mi_hz[12];
+mi_semi[0] = 9; mi_semi[1] = 11; mi_semi[2] = 0; mi_semi[3] = 2; mi_semi[4] = 4; mi_semi[5] = 5; mi_semi[6] = 7;
+mi_hz[0] = 262; mi_hz[1] = 277; mi_hz[2] = 294; mi_hz[3] = 311; mi_hz[4] = 330; mi_hz[5] = 349;
+mi_hz[6] = 370; mi_hz[7] = 392; mi_hz[8] = 415; mi_hz[9] = 440; mi_hz[10] = 466; mi_hz[11] = 494;
+
+U0 Sing(U8 *s)
+{
+  I64 i = 0, c, n, o, f, d;
+  while (s[i]) {
+    c = s[i];
+    d = 120;
+    f = -1;
+    if (c == '-') {
+      f = 0;
+      i++;
+    } else if (c >= 'A' && c <= 'G') {
+      n = mi_semi[c - 'A'];
+      i++;
+      o = 4;
+      if (s[i] == '#') { n++; i++; }
+      if (s[i] >= '0' && s[i] <= '9') { o = s[i] - '0'; i++; }
+      if (n == 12) { n = 0; o++; }
+      f = mi_hz[n];
+      while (o > 4) { f = f * 2; o--; }
+      while (o < 4) { f = f / 2; o++; }
+    } else {
+      i++;
+    }
+    while (s[i] == '*') { d = d * 2; i++; }
+    while (s[i] == '/') { d = d / 2; i++; }
+    if (f >= 0 && mi_head - mi_tail < 255) {
+      mi_f[mi_head % 256] = f;
+      mi_d[mi_head % 256] = d;
+      mi_head++;
+    }
+  }
+}
+
+U0 Quiet(I64 on)
+{
+  mk_quiet = on;
+  if (on) { Snd(0); "Mira is quiet. Quiet(0); lets her sing.\n"; }
+  else "Mira sings again.\n";
+}
+
+U0 MkMira()
+{
+  I64 me = MkFind("Mira"), f, d;
+  MkStat(me, "waiting for a song", 0, 0, 0);
+  while (1) {
+    if (mi_tail < mi_head) {
+      f = mi_f[mi_tail % 256];
+      d = mi_d[mi_tail % 256];
+      mi_tail++;
+      if (f && !mk_quiet) {
+        Snd(f);                         // plucked: the string rings, then stops
+        Sleep(d * 4 / 5);
+        Snd(0);
+        Sleep(d / 5);
+        mi_sung++;
+      } else {
+        Sleep(d);
+      }
+      if (mk_quiet) MkStat(me, "quiet, %d notes sung", mi_sung, 0, 0);
+      else MkStat(me, "%d notes sung; Sing(\"D4 F4 G4\"); for yours", mi_sung, 0, 0);
+    } else {
+      Sleep(30);
+    }
+  }
+}
+
+// ---- Chamharouch, king and judge of the djinn ----
+//
+// His tribunal, they say, sits on the slopes of Toubkal. Here he opens the
+// lila, calls each mlk with its music, and judges those who fall: back after
+// 1, 4, then 9 seconds; a fourth fall within a minute, and he banishes it.
+
+U0 MkChamharouch()
+{
+  I64 me = MkFind("Chamharouch"), mira = MkFind("Mira"), k, w, n;
+  U8 *words;
+  if (mira >= 0 && !mk_gone[mira] && !MkAlive(mira)) MkWake(mira);
+  Sing(mk_tune[me]);
+  Sleep(600);
+  for (k = 0; k < mk_n; k++) {
+    if (k == me || mk_gone[k]) continue;
+    if (!MkAlive(k)) MkWake(k);
+    Sing(mk_tune[k]);
+    Sleep(600);
+  }
+  MkSay(me, "the lila is open: %d mlouk present", MkCount(0), 0, 0);
+  while (1) {
+    Sleep(500);
+    for (k = 0; k < mk_n; k++) {
+      if (k == me || mk_gone[k] || MkAlive(k)) continue;
+      if (mk_due[k]) {
+        if (Ticks >= mk_due[k]) {
+          MkWake(k);
+          Sing(mk_tune[k]);
+          MkSay(me, "%s is back", mk_name[k], 0, 0);
+        }
+        continue;
+      }
+      if (mk_slot[k] < 0) {             // registered since the lila opened
+        MkWake(k);
+        Sing(mk_tune[k]);
+        MkSay(me, "%s joins the lila", mk_name[k], 0, 0);
+        continue;
+      }
+      // It fell: what were its last words?
+      if (k == mira) Snd(0);
+      w = Why(mk_slot[k]);
+      words = mk_words[k];
+      if (w) StrPrint(words, 64, "%s", w);
+      else StrPrint(words, 64, "struck down from outside");
+      mk_falls[k]++;
+      if (Ticks - mk_fell[k] > 60000) mk_strikes[k] = 0;
+      mk_strikes[k]++;
+      mk_fell[k] = Ticks;
+      n = mk_strikes[k];
+      if (n >= 4) {
+        mk_gone[k] = 2;
+        MkSay(me, "banishes %s: four falls in a minute (%s)", mk_name[k], words, 0);
+        Sing("D3 C3 A2*");
+      } else {
+        mk_due[k] = Ticks + 1000 * n * n;
+        MkSay(me, "%s fell (%s): back in %d s", mk_name[k], words, n * n);
+        Sing("A3 G3 F3 D3");
+      }
+    }
+    MkStat(me, "%d present, %d falls judged, %d banished", MkCount(0), MkCount(1), MkCount(2));
+  }
+}
+
+// ---- Jilali, white, who opens the lila: he opens each thing at its hour ----
+
+I64 jl_at[16], jl_code[16];             // jl_at: second of the day, or minus the tick it is due
+
+U0 JlAdd(I64 at, U8 *code)
+{
+  I64 k;
+  for (k = 0; k < 16; k++) {
+    if (!jl_code[k]) {
+      jl_at[k] = at;
+      jl_code[k] = FlCopy(code);
+      return;
+    }
+  }
+  "Jilali has sixteen doors to watch already.\n";
+}
+
+// At("23:00", "Lila;"); every day at that hour, in a new window.
+U0 At(U8 *hm, U8 *code)
+{
+  I64 h = (hm[0] - '0') * 10 + hm[1] - '0', m = (hm[3] - '0') * 10 + hm[4] - '0';
+  if (StrLen(hm) != 5 || hm[2] != ':' || h < 0 || h > 23 || m < 0 || m > 59) {
+    "The hour is written as \"23:00\".\n";
+    return;
+  }
+  JlAdd(h * 3600 + m * 60, code);
+  "Jilali will open %s at %02d:%02d, every day.\n", code, h, m;
+}
+
+// In(60, "Sky;"); once, so many seconds from now.
+U0 In(I64 secs, U8 *code)
+{
+  JlAdd(0 - (Ticks + secs * 1000), code);
+  "Jilali will open %s in %d s.\n", code, secs;
+}
+
+U0 Jobs()
+{
+  I64 k, n = 0;
+  for (k = 0; k < 16; k++) {
+    if (!jl_code[k]) continue;
+    n++;
+    if (jl_at[k] >= 0) "  %02d:%02d every day   %s\n", jl_at[k] / 3600, jl_at[k] / 60 % 60, jl_code[k];
+    else "  in %d s          %s\n", (0 - jl_at[k] - Ticks) / 1000, jl_code[k];
+  }
+  if (!n) "Nothing is waiting. At(\"23:00\", \"Lila;\"); or In(60, \"Sky;\");\n";
+}
+
+U0 Unwait()
+{
+  I64 k;
+  for (k = 0; k < 16; k++) {
+    if (jl_code[k]) Free(jl_code[k]);
+    jl_code[k] = 0;
+  }
+  "Jilali watches no door now.\n";
+}
+
+U0 MkJilali()
+{
+  I64 me = MkFind("Jilali"), now, last = Clock, k, due, n;
+  while (1) {
+    Sleep(1000);
+    now = Clock;
+    n = 0;
+    for (k = 0; k < 16; k++) {
+      if (!jl_code[k]) continue;
+      n++;
+      due = 0;
+      if (jl_at[k] < 0) {
+        if (Ticks >= 0 - jl_at[k]) due = 1;
+      } else if (now >= last) {
+        if (jl_at[k] > last && jl_at[k] <= now) due = 1;
+      } else if (jl_at[k] > last || jl_at[k] <= now) {
+        due = 1;                        // midnight passed in between
+      }
+      if (due) {
+        Spawn(jl_code[k]);
+        MkSay(me, "opens %s", jl_code[k], 0, 0);
+        if (jl_at[k] < 0) {
+          Free(jl_code[k]);
+          jl_code[k] = 0;
+        }
+      }
+    }
+    if (now / 3600 != last / 3600) {
+      MkSay(me, "it is %02d:00", now / 3600, 0, 0);
+      Sing("D4 A4 D5*");
+    }
+    MkStat(me, "%02d:%02d:%02d by the battery clock", now / 3600, now / 60 % 60, now % 60);
+    if (n) MkStat(me, "%02d:%02d, %d doors to open (Jobs;)", now / 3600, now / 60 % 60, n);
+    last = now;
+  }
+}
+
+// ---- Bouderbala, of the patched cloak: he carries files across the sea ----
+//
+// His derbala is cut from many pieces. He takes the files that Edit saved
+// and sends them, piece by piece, over the serial port, when nobody types.
+// On Linux, tools/zsend.py PORT --keep DIR puts the pieces together again.
+
+I64 bd_sent[64], bd_on = 1, bd_n = 0;
+
+U0 BdSend(I64 i)
+{
+  I64 off = 0, n, total, at, piece = MAlloc(600);
+  U8 *t = FlCopy(fl_text[i]);
+  U8 *p = piece;
+  total = StrLen(t);
+  while (1) {
+    n = total - off;
+    if (n > 512) n = 512;
+    p[0] = 2;
+    StrPrint(piece + 1, 80, "ZFILE %s %d %d\n", fl_name[i], off, total);
+    at = StrLen(piece);
+    MemCpy(piece + at, t + off, n);
+    p[at + n] = 3;
+    p[at + n + 1] = 10;
+    p[at + n + 2] = 0;
+    "%s", piece;                        // one piece at a time, never cut by another
+    off += n;
+    if (off >= total) break;
+    Sleep(20);
+  }
+  Free(t);
+  Free(piece);
+}
+
+U0 Carry(I64 on)
+{
+  bd_on = on;
+  if (on) "Bouderbala carries the files again.\n";
+  else "Bouderbala rests.\n";
+}
+
+U0 MkBouderbala()
+{
+  I64 me = MkFind("Bouderbala"), i;
+  while (1) {
+    Sleep(2000);
+    if (bd_on && Idle > 3000) {
+      for (i = 0; i < fl_n; i++) {
+        if (bd_sent[i] == fl_ver[i]) continue;
+        bd_sent[i] = fl_ver[i];
+        BdSend(i);
+        bd_n++;
+        MkSay(me, "carried %s across the sea, %d bytes", fl_name[i], fl_len[i], 0);
+      }
+    }
+    if (bd_on) MkStat(me, "%d crossings; on Linux: zsend.py PORT --keep DIR", bd_n, 0, 0);
+    else MkStat(me, "rests; Carry(1); sends him again", 0, 0, 0);
+  }
+}
+
+// ---- Moussa, blue, of the sea: he keeps the sea of memory ----
+//
+// Every two seconds he walks the whole heap: each block must end where the
+// next begins. A program that writes past what MAlloc gave it breaks the
+// next block's header, and the sea is troubled long before anything crashes.
+
+U0 MkMoussa()
+{
+  I64 me = MkFind("Moussa"), h, pct, bad = 0, said = 0, mib;
+  MkSay(me, "the sea is calm: %d MiB, %d blocks", MemFree >> 20, HeapCheck, 0);
+  while (1) {
+    Sleep(2000);
+    h = HeapCheck;
+    mib = MemFree >> 20;
+    pct = MemFree / (MemTotal / 100);
+    if (h < 0) {
+      if (h != bad) {
+        bad = h;
+        MkSay(me, "the sea is troubled at %x: a program wrote past its memory", 0 - h, 0, 0);
+        Sing("D3 C3 D3 C3");
+      }
+      MkStat(me, "TROUBLED at %x; save your work, reboot", 0 - h, 0, 0);
+    } else {
+      if (pct < 10 && Ticks - said > 60000) {
+        said = Ticks;
+        MkSay(me, "low tide: %d MiB left", mib, 0, 0);
+      }
+      MkStat(me, "calm: %d MiB free (%d%%), %d blocks", mib, pct, h);
+    }
+  }
+}
+
+// ---- Hammou, red, of the knife ----
+//
+// The red ones take the sacrifice. Hammou watches what each window eats of
+// the processor left to the windows (the window manager and the mlouk
+// apart). Twenty seconds above 90%, and he names it; with Knife(1), a whole
+// minute, and he cuts it.
+
+I64 hm_time[33], hm_hot[32], hm_knife = 0;
+
+U0 Knife(I64 on)
+{
+  hm_knife = on;
+  if (on) "Hammou draws his knife: a minute above 90%% and a window is cut.\n";
+  else "Hammou sheathes his knife.\n";
+}
+
+U0 MkHammou()
+{
+  I64 me = MkFind("Hammou"), i, t, total, top, topshare, share, d[33];
+  U8 *knife;
+  for (i = 0; i < 32; i++) hm_time[i] = TaskTime(i);
+  hm_time[32] = IdleTime;
+  while (1) {
+    Sleep(1000);
+    total = 0;
+    for (i = 0; i <= 32; i++) {
+      if (i < 32) t = TaskTime(i); else t = IdleTime;
+      d[i] = t - hm_time[i];
+      if (d[i] < 0) d[i] = t;
+      hm_time[i] = t;
+      if (i == 32 || TaskWin(i)) total += d[i];   // what the windows could have had
+    }
+    if (total < 1) total = 1;
+    top = -1;
+    topshare = 0;
+    for (i = 0; i < 32; i++) {
+      if (!TaskWin(i)) { hm_hot[i] = 0; continue; }
+      share = d[i] * 100 / total;
+      if (share > topshare) { top = i; topshare = share; }
+      if (share >= 90) hm_hot[i]++; else hm_hot[i] = 0;
+      if (hm_hot[i] == 20) MkSay(me, "eyes %s: %d%% for 20 s", TaskProg(i), share, 0);
+      if (hm_knife && hm_hot[i] >= 60) {
+        MkSay(me, "cuts %s: a minute at %d%%", TaskProg(i), share, 0);
+        Sing("A3 A3 A3*");
+        hm_hot[i] = 0;
+        Kill(i);
+      }
+    }
+    knife = "sheathed";
+    if (hm_knife) knife = "drawn";
+    if (top >= 0) MkStat(me, "hungriest: %s, %d%%; knife %s", TaskProg(top), topshare, knife);
+    else MkStat(me, "nobody is hungry; knife %s", knife, 0, 0);
+  }
+}
+
+// ---- Mimoun, black: he keeps the night ----
+//
+// When nobody has touched the keyboard or the mouse for a while, a black veil
+// falls over everything: the stars, the moon, and the mlouk who are present,
+// turning in the arena. A key or the mouse lifts it, and does nothing else.
+
+I64 mm_after = 180, mm_on = 0, mm_since = 0, mm_nights = 0, mm_clock = 0;
+I64 mm_text = 0;
+mm_text = MAlloc(32);
+
+U0 MimounVeil(I64 w, I64 h)
+{
+  I64 i, x, y, c, r = 22, cx = w * 3 / 4, cy = h / 4, dy, half, t = Ticks, n = 0, k, a;
+  Rect(0, 0, w, h, RGB(0, 0, 0));
+  for (i = 0; i < 180; i++) {
+    x = (i * 7919 + 13) % w;
+    y = (i * 104729 + 7) % (h * 3 / 4);
+    c = (t / 300 + i * 7) % 11;
+    if (c == 0) Plot(x, y, 15);
+    else if (c < 4) Plot(x, y, 7);
+    else if (c < 8) Plot(x, y, 8);
+  }
+  for (dy = 0 - r; dy <= r; dy++) {
+    half = Sqrt(r * r - dy * dy);
+    Rect(cx - half, cy + dy, 2 * half + 1, 1, RGB(5, 5, 3));
+  }
+  for (dy = 0 - r; dy <= r; dy++) {
+    half = Sqrt(r * r - dy * dy);
+    Rect(cx - half + 10, cy + dy - 5, 2 * half + 1, 1, RGB(0, 0, 0));
+  }
+  for (k = 0; k < mk_n; k++) if (MkAlive(k)) n++;
+  if (n < 1) n = 1;
+  i = 0;
+  for (k = 0; k < mk_n; k++) {
+    if (!MkAlive(k)) continue;
+    a = (t / 6 + i * 36000 / n) % 36000;
+    x = w / 2 + 110 * Cos(a) / 65536;
+    y = h * 2 / 3 + 34 * Sin(a) / 65536;
+    c = mk_col[k];
+    if (c < 0) c = 1 + (t / 300 + k) % 14;
+    MkLoz(x, y, 4 + (y - h * 2 / 3 + 34) / 17, c);
+    i++;
+  }
+  Text(w / 2 - 108, h - 44, "Sidi Mimoun keeps the night", 8);
+  StrPrint(mm_text, 32, "%02d:%02d", mm_clock / 3600, mm_clock / 60 % 60);
+  Text(w / 2 - 20, h - 30, mm_text, 7);
+}
+
+// Night(60); the veil after a minute; Night(0); never.
+U0 Night(I64 secs)
+{
+  mm_after = secs;
+  if (secs > 0) "Sidi Mimoun brings the night after %d s without a key.\n", secs;
+  else "No night falls.\n";
+}
+
+U0 MkMimoun()
+{
+  I64 me = MkFind("Mimoun");
+  while (1) {
+    Sleep(200);
+    mm_clock = Clock;
+    if (!mm_on && mm_after > 0 && Idle > mm_after * 1000) {
+      mm_since = Ticks;
+      mm_on = 1;
+      mm_nights++;
+      Layer(1, &MimounVeil);
+    } else if (mm_on && Idle < 1000) {
+      Layer(1, 0);
+      mm_on = 0;
+      MkSay(me, "the night lasted %d s", (Ticks - mm_since) / 1000, 0, 0);
+    }
+    if (mm_on) MkStat(me, "night has fallen", 0, 0, 0);
+    else if (mm_after > 0) MkStat(me, "night after %d s idle; idle %d s", mm_after, Idle / 1000, 0);
+    else MkStat(me, "no night; Night(180); brings it back", 0, 0, 0);
+  }
+}
+
+// ---- the Chorfa, green, of the lineage ----
+//
+// The descendants of the Prophet keep their lineage written down. The Chorfa
+// write down the kernel when it is born, one fingerprint per page of its
+// code and constants, sources of sys/ included, and read it again every ten
+// seconds. Programs have pointers: if one writes into the kernel, they know
+// where.
+
+I64 ch_h[160], ch_np = 0, ch_checks = 0, ch_bad = -1;
+
+I64 ChPage(I64 i)
+{
+  I64 a = KText(0) + i * 4096, n = KText(1) - a;
+  if (n > 4096) n = 4096;
+  return Hash(a, n);
+}
+
+U0 MkChorfa()
+{
+  I64 me = MkFind("Chorfa"), i;
+  if (!ch_np) {                         // written once: a return must not forget it
+    ch_np = (KText(1) - KText(0) + 4095) / 4096;
+    if (ch_np > 160) ch_np = 160;
+    for (i = 0; i < ch_np; i++) ch_h[i] = ChPage(i);
+    MkSay(me, "the lineage is written: %d pages, %d KiB", ch_np, (KText(1) - KText(0)) / 1024, 0);
+  }
+  while (1) {
+    Sleep(10000);
+    for (i = 0; i < ch_np; i++) {
+      if (ChPage(i) == ch_h[i]) continue;
+      if (ch_bad != i) {
+        ch_bad = i;
+        MkSay(me, "the kernel was touched at %x: save your work, reboot", KText(0) + i * 4096, 0, 0);
+        Sing("E3 D3 C3*");
+      }
+    }
+    ch_checks++;
+    if (ch_bad < 0) MkStat(me, "%d pages read %d times: the baraka is whole", ch_np, ch_checks, 0);
+    else MkStat(me, "page %x was touched", KText(0) + ch_bad * 4096, 0, 0);
+  }
+}
+
+// ---- Malika, violet, of perfume: incense on the desktop ----
+//
+// A brass mbekhra in the corner of the desktop. Its smoke takes the colour of
+// whoever spoke last, and the foot of the desktop the colour of the hour.
+
+I64 ml_tint = 0;
+
+U0 MalikaDesk(I64 w, I64 h)
+{
+  I64 i, age, x, y, bx = w - 70, by = h - 26, c, t = Ticks, amp;
+  if (ml_tint) {
+    for (y = h * 3 / 4; y < h; y++)                 // thicker towards the foot
+      if (y % (2 + (h - y) * 16 / h) == 0) Rect(0, y, w, 1, ml_tint);
+  }
+  c = SaidColour(0);
+  if (c < 0) c = 13;
+  for (i = 0; i < 110; i++) {
+    age = (t / 22 + i * 37) % 200;
+    if (age > 140 && i % 2) continue;
+    if (age > 170 && i % 3) continue;
+    y = by - 10 - age;
+    amp = 1 + age / 7;
+    x = bx + amp * Sin(age * 300 + i * 977) / 65536;
+    if (age < 50) Rect(x - 1, y, 3, 2, c);
+    else if (age < 120) Rect(x, y, 2, 2, c);
+    else Plot(x, y, c);
+  }
+  for (i = 0; i < 6; i++) Rect(bx - 12 + i, by - 6 + i, 25 - 2 * i, 1, 6);
+  Rect(bx - 13, by - 8, 27, 2, 14);
+  Rect(bx - 2, by, 5, 3, 6);
+  Rect(bx - 8, by + 3, 17, 2, 6);
+  for (i = 0; i < 5; i++) {
+    if ((t / 120 + i * 3) % 4) Plot(bx - 6 + i * 3, by - 9, 12); else Plot(bx - 6 + i * 3, by - 9, 14);
+  }
+}
+
+U0 MkMalika()
+{
+  I64 me = MkFind("Malika"), now, n = 0;
+  U8 *hour;
+  while (1) {
+    if (n % 50 == 0) {
+      now = Clock;
+      hour = "day";
+      ml_tint = 0;
+      if (now < 5 * 3600 || now >= 21 * 3600) { ml_tint = RGB(0, 0, 1); hour = "night, indigo"; }
+      else if (now < 8 * 3600) { ml_tint = RGB(1, 0, 1); hour = "dawn, plum"; }
+      else if (now >= 18 * 3600) { ml_tint = RGB(1, 0, 0); hour = "dusk, garnet"; }
+      MkStat(me, "incense burns; the hour is %s", hour, 0, 0);
+    }
+    Layer(0, &MalikaDesk);              // ten times a second: smoke is slow
+    n++;
+    Sleep(100);
+  }
+}
+
+// ---- Aicha, of the river ----
+//
+// Lalla Aicha waits by the water, at night; she fears iron. Nobody can say
+// what she will do. Rand was the same at every boot, because it started from
+// the same seed. She stirs it with the clock cycle counter at each key and
+// each move of the mouse: the rhythm of your hands, which nobody can guess.
+
+I64 ai_stirs = 0, ai_line[8];
+ai_line[0] = "she waits by the river; do not answer";
+ai_line[1] = "if she calls your name, do not turn round";
+ai_line[2] = "do not look at her feet";
+ai_line[3] = "a knife driven in the ground keeps her away";
+ai_line[4] = "the river is cold tonight";
+ai_line[5] = "every key you press, she keeps";
+ai_line[6] = "a princess, they say, or a saint; nobody knows";
+ai_line[7] = "Rand is hers now";
+
+U0 MkAicha()
+{
+  I64 me = MkFind("Aicha"), j, last = 0, next, now;
+  next = Ticks + 120000 + Rand % 600000;
+  while (1) {
+    Sleep(3000);
+    j = Jitter;
+    if (j != last) {
+      Seed(Rand ^ j ^ Ticks);
+      last = j;
+      ai_stirs++;
+    }
+    if (Ticks >= next) {
+      Say(ai_line[Rand % 8]);
+      now = Clock;
+      if (now < 4 * 3600 || now >= 22 * 3600) next = Ticks + 180000 + Rand % 300000;
+      else next = Ticks + 900000 + Rand % 1800000;
+    }
+    MkStat(me, "Rand stirred %d times by your hands", ai_stirs, 0, 0);
+  }
+}
+
+// ---- the court ----
+
+U0 MkMark(I64 k)
+{
+  I64 c = mk_col[k];
+  if (c < 0) {
+    Color(12, 0); PutChar('<');
+    Color(10, 0); PutChar('>');
+  } else {
+    Color(c, 0);
+    "<>";
+  }
+}
+
+U0 Mlouk()
+{
+  I64 k;
+  Program("Mlouk");
+  Color(14, 0); "The court of the mlouk";
+  Color(8, 0); "   Chamharouch presiding\n\n";
+  for (k = 0; k < mk_n; k++) {
+    MkMark(k);
+    Color(15, 0); " %-12s", mk_name[k];
+    Color(7, 0); "%-34s", mk_role[k];
+    if (mk_gone[k] == 2) { Color(12, 0); "banished"; }
+    else if (mk_gone[k]) { Color(8, 0); "released"; }
+    else if (MkAlive(k)) { Color(10, 0); "present"; }
+    else if (mk_due[k]) { Color(14, 0); "fallen"; }
+    else { Color(8, 0); "absent"; }
+    Color(8, 0);
+    "\n               %s", mk_stat[k];
+    if (mk_falls[k]) { Color(12, 0); "  fell %d: %s", mk_falls[k], mk_words[k]; }
+    "\n";
+  }
+  Color(8, 0);
+  "\nDiwan; what they said.  Release(\"Mira\"); Summon(\"Mira\");\n";
+  "Night(60); Knife(1); Quiet(1); Carry(0); Sing(\"D4 F4 G4\");\n";
+  "At(\"23:00\", \"Lila;\"); In(60, \"Sky;\"); Jobs;   About(\"Mlouk\");\n";
+  Color(7, 0);
+}
+
+U0 Diwan()
+{
+  I64 i, n = 0;
+  while (n < 64 && Said(n)) n++;
+  if (!n) "Nobody has spoken yet.\n";
+  for (i = n - 1; i >= 0; i--) {
+    Color(SaidColour(i), 0);
+    "%s\n", Said(i);
+  }
+  Color(7, 0);
+}
+
+U0 Summon(U8 *name)
+{
+  I64 k = MkFind(name);
+  if (k < 0) { "No mlk is called %s. Mlouk; shows the court.\n", name; return; }
+  mk_gone[k] = 0;
+  mk_strikes[k] = 0;
+  mk_due[k] = 0;
+  if (!MkAlive(k)) {
+    MkWake(k);
+    Sing(mk_tune[k]);
+  }
+  "%s is present.\n", mk_name[k];
+}
+
+U0 Release(U8 *name)
+{
+  I64 k = MkFind(name);
+  if (k < 0) { "No mlk is called %s. Mlouk; shows the court.\n", name; return; }
+  mk_gone[k] = 1;
+  if (MkAlive(k)) Kill(mk_slot[k]);
+  if (!StrCmp(name, "Mira")) Snd(0);
+  "%s is released. Summon(\"%s\"); calls it back.\n", mk_name[k], mk_name[k];
+}
+
+// The opening of the arena: Chamharouch comes first and calls the others.
+U0 Ftouh()
+{
+  I64 k = MkFind("Chamharouch");
+  if (MkAlive(k)) { "The lila is already open. Mlouk; shows the court.\n"; return; }
+  mk_gone[k] = 0;
+  MkWake(k);
+}
+
+Mlk("Chamharouch", &MkChamharouch, 6, "king and judge: raises the fallen", "D3 D3 A3*");
+Mlk("Jilali", &MkJilali, 15, "opens each thing at its hour", "D4 F4 G4 A4");
+Mlk("Bouderbala", &MkBouderbala, -1, "carries files across the sea", "G4 F4 G4 D4");
+Mlk("Moussa", &MkMoussa, 9, "keeps the sea of memory", "A4 C5 A4 G4");
+Mlk("Hammou", &MkHammou, 12, "the knife: watches the hungry", "D4 D4 F4 D4");
+Mlk("Mimoun", &MkMimoun, 8, "keeps the night: the veil", "D3 F3 D3 C3");
+Mlk("Chorfa", &MkChorfa, 10, "keep the lineage of the kernel", "F4 G4 A4 C5");
+Mlk("Mira", &MkMira, 14, "sings for everyone", "A4 C5 D5 C5");
+Mlk("Malika", &MkMalika, 13, "incense on the desktop", "C5 A4 G4 A4");
+Mlk("Aicha", &MkAicha, 3, "stirs Rand with your hands", "D5 C5 A4 F4*");

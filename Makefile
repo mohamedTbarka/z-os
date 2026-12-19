@@ -37,7 +37,7 @@ $(BUILD)/stage2.bin: boot/stage2.asm | $(BUILD)
 	nasm -f bin $(ASDEFS) -o $@ $<
 
 # What Z compiles when it starts: the programs, then boot.zc and its banner.
-SYS := sys/zellige.zc sys/sky.zc sys/mosque.zc sys/riad.zc sys/talisman.zc sys/lila.zc sys/knots.zc sys/salt.zc sys/jadwal.zc sys/hjab.zc sys/jelbana.zc sys/edit.zc sys/help.zc sys/boot.zc
+SYS := sys/zellige.zc sys/sky.zc sys/mosque.zc sys/riad.zc sys/talisman.zc sys/lila.zc sys/knots.zc sys/salt.zc sys/jadwal.zc sys/hjab.zc sys/jelbana.zc sys/edit.zc sys/mlouk.zc sys/help.zc sys/boot.zc
 
 $(BUILD)/sys.zc: $(SYS) | $(BUILD)
 	for f in $(SYS); do echo "//: $$(basename $$f)"; cat $$f; done > $@

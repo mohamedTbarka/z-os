@@ -679,4 +679,6 @@ Color(7, 0);
 Color(15, 0);
 "Sky;\n";
 Color(7, 0);
-"Programs; lists them all. F1 is help on the program in front.\n\n";
+"Programs; lists them all. F1 is help on the program in front.\n";
+"The mlouk keep the house: Mlouk; shows their court.\n\n";
+Ftouh;

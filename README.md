@@ -45,6 +45,30 @@ Programs to look at:
   lists everything, `Run("hello");` runs a file, `Type("hello");` prints
   it, and `tools/zsend.py /dev/ttyS0 --get hello` copies it to Linux.
 
+- `Mlouk;` shows the daemons of Z, named after the spirits of the Gnawa
+  lila. Each one is a task without a window, started at boot, with one job
+  for the whole system that follows its nature in the tradition. Its
+  lozenge, in its colour, sits in the top bar, and what it says shows
+  there for a few seconds; `Diwan;` keeps the last 64 things said.
+
+  | Mlk | In the lila | In Z |
+  |---|---|---|
+  | Chamharouch | king and judge of the djinn | supervisor: brings back a daemon that falls after 1, 4, then 9 s, and banishes it at the fourth fall in a minute |
+  | Jilali | white, opens the lila | opens things at their hour: `At("23:00", "Lila;");`, `In(60, "Sky;");`, `Jobs;` |
+  | Bouderbala | the patched cloak | sends each file saved with Edit to Linux, piece by piece, over the serial port; `tools/zsend.py PORT --keep DIR` writes them down |
+  | Moussa | blue, the sea | walks the heap every 2 s: a program that writes past its `MAlloc` breaks the next header, and he says where |
+  | Hammou | red, the knife | names a window that eats over 90% of the processor for 20 s; with `Knife(1);`, cuts it after a minute |
+  | Mimoun | black | a night veil when nobody has typed for a while (`Night(60);`); a key lifts it and does nothing else |
+  | Chorfa | green, the lineage | a fingerprint of every page of the kernel's code and constants, read again every 10 s |
+  | Mira | yellow, joy | plays music for everyone: `Sing("D4 F4 G4 A4*");`, `Quiet(1);` |
+  | Malika | violet, perfume | an incense burner on the desktop; the smoke takes the colour of whoever spoke last |
+  | Aicha | the river | stirs `Rand` with the clock cycle counter at each key and mouse move, so it is no longer the same at every boot |
+
+  `Release("Mira");` dismisses one and `Summon("Mira");` calls it back.
+  A daemon of your own is a ZC function that loops for ever:
+  `Mlk("Mine", &Mine, 11, "what it does", "C5 D5");` and Chamharouch
+  starts it and watches over it.
+
 - `Jelbana;` flies POKER JELBANA, drawn with lines, past a listener at
   0.55 times the speed of the waves. Wavefronts crowd ahead of it and spread
   behind; the pitch on the speaker and the colour of the text follow the
@@ -266,6 +290,19 @@ window, and colours from 0 to 15:
 | `Cursor(col, row)` | Shows the text cursor there; a negative column hides it |
 | `Eval(src)` | Compiles and runs a text; 0, or -1 and `ErrMsg` gives the message |
 | `Source` | The sources of `sys/`, as Z was built with them |
+| `Daemon(name, &F, colour)` | Runs `U0 F()` in a task without a window; its lozenge goes in the top bar. Returns its slot |
+| `Why(slot)` | Why a daemon ended (its error), or 0 |
+| `Say(text)` | Shows the text in the top bar, in the daemon's colour, and keeps it in the diwan |
+| `Said(i)`, `SaidColour(i)` | The i-th latest thing said, 0 for the latest |
+| `Layer(where, &F)` | Calls `U0 F(w, h)` every frame: 0 on the desktop, 1 over everything (a veil that eats input); `&F` 0 removes it |
+| `Idle` | Milliseconds since the last key, mouse move or serial input |
+| `Jitter` | The clock cycle counter at each of those, stirred together |
+| `HeapCheck` | The number of heap blocks, or minus the address of the first broken one |
+| `Clock` | The battery clock: seconds since midnight |
+| `Hash(p, n)` | FNV-1a of n bytes |
+| `KText(0)`, `KText(1)` | Where the kernel's code and constants begin and end |
+| `TaskWin(i)`, `TaskDaemon(i)`, `TaskProg(i)` | Whether task i has a window, is a daemon, and what it runs |
+| `StrPrint(buf, size, fmt, ...)` | Formats into buf, like a string statement prints |
 | `WinW` `WinH` | Size of the window |
 | `MsX` `MsY` `MsB` | The mouse, and its buttons (1 left, 2 right, 4 middle) |
 | `Cls` | Erase the text and the drawing |

@@ -38,6 +38,7 @@ U0 Programs()
   "  The machine\n";
   Color(7, 0);
   "  Edit(\"hello\");  write ZC, F5 runs it. Files; lists files\n";
+  "  Mlouk;     the daemons, after the spirits of the lila\n";
   "  Top;       what is running, and how much\n";
   "  Drift;     Z en force\n";
   "  Jelbana;   POKER JELBANA flies past, with the Doppler effect\n";
@@ -188,6 +189,29 @@ U0 About(U8 *name)
     "  Arrows, Home, End, Page Up, Page Down, Delete, Tab\n";
     "  Enter keeps the indentation; } alone goes back a level\n";
     "  Esc         save and leave\n";
+  } else if (!StrCmp(name, "Mlouk")) {
+    AbHead(name, "the daemons of Z, after the spirits of the lila");
+    "Each mlk is a task without a window, with one job for the\n";
+    "whole system, read from its nature in the Gnawa lila. Its\n";
+    "lozenge is in the top bar; what it says shows there, and\n";
+    "Diwan; keeps it. Mlouk; shows the court.\n\n";
+    "  Chamharouch  judge of the djinn: brings back who falls,\n";
+    "               after 1, 4, 9 s; four falls, and banished\n";
+    "  Jilali       opens the lila: At(\"23:00\", \"Lila;\");\n";
+    "               In(60, \"Sky;\"); Jobs; Unwait;\n";
+    "  Bouderbala   patched cloak: files saved with Edit, piece\n";
+    "               by piece to Linux (zsend.py --keep); Carry(0)\n";
+    "  Moussa       the sea: walks the heap, sees overflows\n";
+    "  Hammou       the knife: names a window at 90%% for 20 s;\n";
+    "               Knife(1); cuts it after a minute\n";
+    "  Mimoun       the night: a veil when idle; Night(60);\n";
+    "  Chorfa       the lineage: a fingerprint per kernel page\n";
+    "  Mira         joy: Sing(\"D4 F4 G4 A4*\"); Quiet(1);\n";
+    "  Malika       perfume: incense on the desktop\n";
+    "  Aicha        the river: stirs Rand with your hands\n\n";
+    "Release(\"Mira\"); dismisses one, Summon(\"Mira\"); calls it.\n";
+    "Your own: a U0 Mine() that loops for ever, then\n";
+    "Mlk(\"Mine\", &Mine, 11, \"what it does\", \"C5 D5\");\n";
   } else if (!StrCmp(name, "Jelbana")) {
     AbHead(name, "POKER JELBANA and the Doppler effect");
     "The text, drawn with lines, flies past a listener at 0.55\n";
