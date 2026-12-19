@@ -116,6 +116,8 @@ I64 KzBury2(U8 *name, U8 *text, I64 n, U8 *buf)
   MemCpy(buf, text, n);
   MemSet(buf + n, 0, secs * 512 - n + 1);
   if (secs && DiskWrite(kz_disk, 16 + s * 512, buf, secs)) return "the disk refused to write";
+  if (secs && (DiskRead(kz_disk, 16 + s * 512, buf, secs) || Hash(buf, n) != Hash(text, n)))
+    return "the disk did not keep what was written";
   e = KzEntry(s);
   MemSet(e, 0, 64);
   MemCpy(e, name, StrLen(name));
@@ -146,6 +148,7 @@ U0 KzOpen()
     if (!KzIsKhzana(d, b)) continue;
     if (DiskRead(d, 2, kz_dir, 8)) continue;
     kz_disk = d;
+    fl_disk = 1;
     break;
   }
   if (kz_disk < 0) {
@@ -167,6 +170,18 @@ U0 KzOpen()
   "The khzana is open on disk %d: %d files dug up", kz_disk, got;
   if (bad) ", %d damaged", bad;
   ".\n";
+}
+
+// The first disk that could take a khzana, or -1.
+I64 KzFree()
+{
+  I64 d;
+  U8 *b = MAlloc(512);
+  for (d = 0; d < DiskCount; d++) {
+    if (!KzBootable(d, b) && !KzIsKhzana(d, b)) { Free(b); return d; }
+  }
+  Free(b);
+  return -1;
 }
 
 U0 Disks()
@@ -207,8 +222,10 @@ U0 Format(I64 d)
   KzPut(b, 8, 64);
   KzPut(b, 16, 512);
   if (DiskWrite(d, 1, b, 1)) { "\nThe disk refused to write.\n"; return; }
+  if (!KzIsKhzana(d, b)) { "\nThe disk did not keep what was written: nothing is open.\n"; return; }
   MemSet(kz_dir, 0, 4096);
   kz_disk = d;
+  fl_disk = 1;
   for (i = 0; i < fl_n; i++) kz_ver[i] = 0 - 1;      // Bouderbala buries them all
   "\nThe khzana is ready on disk %d. Every file Edit saves is buried in it.\n", d;
 }

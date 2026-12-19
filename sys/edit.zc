@@ -14,7 +14,7 @@ I64 ed_name = 0, ed_dirty = 0, ed_msg = 0, ed_msga = 0, ed_err = 0, ed_find = 0,
 U8 *ed_b = 0;
 U8 *ed_e = 0;
 U8 *ed_f = 0;
-I64 fl_name[64], fl_text[64], fl_len[64], fl_ver[64], fl_n = 0;   // fl_ver: one more at each save
+I64 fl_name[64], fl_text[64], fl_len[64], fl_ver[64], fl_n = 0, fl_disk = 0;   // fl_disk: a khzana keeps them   // fl_ver: one more at each save
 
 I64 EdLen() { return ed_cap - (ed_ge - ed_gs); }
 
@@ -384,8 +384,13 @@ U0 EdSave()
 {
   FlKeep(ed_name, EdText);
   ed_dirty = 0;
-  ed_msg = "saved";
-  ed_msga = 0 + 10 * 16;
+  if (fl_disk) {
+    ed_msg = "saved";
+    ed_msga = 0 + 10 * 16;
+  } else {
+    ed_msg = "saved in MEMORY ONLY: no khzana on disk, Files; says more";
+    ed_msga = 0 + 14 * 16;
+  }
 }
 
 // Line n of the error message "line n: ...", or 0.
@@ -478,4 +483,9 @@ U0 Edit(U8 *name)
   Cursor(0, 0);
   Cls;
   "%s: saved. Edit(\"%s\"); to go on, Run(\"%s\"); to run it.\n", ed_name, ed_name, ed_name;
+  if (!fl_disk) {
+    Color(14, 0);
+    "In memory only: it is lost when Z stops. Disks; and Format(n); keep it.\n";
+    Color(7, 0);
+  }
 }
