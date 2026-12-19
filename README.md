@@ -3,15 +3,29 @@
 A small operating system written from scratch for x86-64 PCs. It boots from
 its own boot sector into 64-bit mode, runs everything in ring 0 in a single
 address space, and its prompt is a compiler: each line you type is turned
-into machine code and executed.
+into machine code and executed. Programs run as tasks, each in its own
+window.
 
 ## Build and run
 
 Needs `gcc`, `nasm`, `ld`, `make` and `qemu-system-x86_64`.
 
-    make run         # boot in a QEMU window
+    make run         # boot in QEMU, full screen (make run VIEW= for a window)
     make test        # compiler tests, run as a normal Linux program
     make boot-test   # boot without a display and drive the prompt over serial
+
+`make iso` writes `build/z.iso`, a bootable CD image for other virtual
+machines (it also needs `python3`). Give the machine a 64-bit processor,
+BIOS firmware rather than UEFI, and 64 MiB of memory or more.
+
+Z uses the largest video mode that fits the display it is built for,
+1920x1080 unless told otherwise:
+
+    make clean && make iso RES=2560x1440
+
+From 840 lines up, each pixel Z draws covers a square of 2x2 or more on the
+display, so that the 8x8 characters stay readable: on 1920x1080, programs
+see a screen of 960x540.
 
 At the prompt:
 
@@ -21,22 +35,181 @@ At the prompt:
     I64 Sq(I64 n) { return n * n; }
     "%d\n", Sq(12);
 
-`KbdFr;` switches the keyboard to AZERTY, `KbdUs;` back to QWERTY.
-Ctrl+C stops a running program.
+Programs to look at:
+
+- `Jelbana;` flies POKER JELBANA, drawn with lines, past a listener at
+  0.55 times the speed of the waves. Wavefronts crowd ahead of it and spread
+  behind; the pitch on the speaker and the colour of the text follow the
+  Doppler effect, computed from the moment the sound now heard was sent.
+  `m` mutes it.
+
+- `Jadwal;` weaves the table of a word: a grid of cells, each with its
+  number, where the lines of the grid are cords that cross over and under or
+  turn back at walls as the letters decide. The cords are traced and
+  coloured; the determinant of the link is computed from the Goeritz matrix
+  and, for order 3, checked against Kauffman's bracket summed over all
+  states and taken at A = e^(i pi/4). With the plain weave it is Kirchhoff's
+  number of spanning trees (192 for 3 x 3, 100352 for 4 x 4).
+
+- `Hjab;` folds the paper of a word: a polygon whose sides the word sews
+  together in pairs. The program finds which closed surface that makes
+  (sphere, torus, Klein bottle, projective plane...) from its Euler
+  characteristic and its homology, read off the two boundary maps, and
+  says whether the paper has two sides or only one.
+
+- `Programs;` lists every program, `About("Lila");` tells what one is and
+  which keys it takes, and F1 opens that page for the program in the window
+  in front.
+
+- `Knots;` is the cord of eleven knots of the tradition, each undone with a
+  verse of the last two suras. Every knot is a closed braid (the trefoil, the
+  figure-eight, up to the torus knot 8_19); its Jones polynomial is computed
+  from Kauffman's bracket, a sum over all 2^n ways of opening the crossings.
+  You pass the cord the other way at a crossing until V(t) = 1, which no
+  knotted curve of 22 crossings or fewer has. Writhe, determinant and
+  three-colourability are shown, and the fewest passes that can do it.
+
+- `Salt;` is a ring of salt against the jinn, by homology. A wall round the
+  sleeper has gaps and a jinn is walking in; you lay grains to close the
+  ring. The salt and stone are a cubical complex: the program builds the two
+  boundary matrices over the field of two elements, reduces them, and shows
+  b0 (pieces) and b1 (rings), checked against V - E + F and against the
+  number of rooms a flood from the edge cannot reach (Alexander duality).
+
+- `Lila;` is the Gnawa night of the seven colours as a Markov decision
+  process. The spirits of the tradition are called in order (Jilali in white,
+  Bouderbala, Sidi Moussa in blue, Bacha Hammou in red, Sidi Mimoun in black,
+  Lalla Aicha, the Chorfa in green, Lalla Mira in yellow); each is restless,
+  listening or appeased, and six acts (rhythm, jawi incense, veil, gift,
+  orange-flower water, calling the next spirit) lead to the next state by
+  chance. The program solves Bellman's equation by value iteration in front
+  of you, shows the value and best act of all 24 states, and the worth of
+  each act where you stand. Keys 1 to 6 act, `a` lets the best play run the
+  night, `r` starts another, `v` solves again. A guembri line plays on the
+  speaker and quickens through the night; `m` mutes it. The names, colours and order
+  are the tradition's; the probabilities are invented for the program.
+
+- `Talisman;` draws the magic square of a word, as scholars from Baghdad to
+  Fes did: the letters are numbers (the abjad; type them as in Moroccan chat,
+  `m7md`, or `=786` for a number), their sum is what every row, column and
+  diagonal of the square adds up to. Orders 4, 5, 7, 8 and 9 are built over
+  finite fields, from two orthogonal Latin squares that are shown beside the
+  square; every square is checked by adding up its lines. Left and Right
+  change the order, Up the digits (as written from Cairo eastward, or ours),
+  Esc leaves.
+- `Riad;` is a night walk in the courtyard of a Moroccan house: arcades of
+  lobed arches, walls tiled with zellige that Z lays itself before the walk
+  begins, a fountain, orange trees, lanterns and a tune on the speaker (`m`
+  silences it). Arrow keys walk and turn.
+- `Zellige;` draws the star patterns of Islamic geometric art the way they
+  are constructed: a tiling of polygons, then two lines from the middle of
+  every edge, then the glaze. Tiling, angle and colours are drawn by lot.
+  Space asks for another one.
+- `Mosque;` is a walk in three dimensions through a hall of striped horseshoe
+  arches, to the mihrab on the far wall. Arrow keys walk and turn.
+- `Sky;` works out, from the date in the machine's clock, tonight's moon, the
+  date in the Islamic calendar (the arithmetic one), the prayer times of twelve
+  cities (Muslim World League angles) and the direction of Mecca. Left and
+  Right change city, `+` and `-` its offset from UTC. `SkyPrint;` gives the
+  same figures as text.
+
+`Top;` shows what is running, in the manner of htop: processor and memory
+meters, then one line per task with its share of the processor. Up and Down
+choose a task, `k` ends it, `q` leaves. `Spawn("Top;");` keeps it in a window
+of its own.
+
+`Ramadan;` is a game: dates fall from the night sky over a mosque. Catch them
+on the plate with the mouse or the Left and Right keys; a falling crescent is
+worth five, and three dates on the ground end the evening.
+
+`Ask;` is an oracle in the manner of TempleOS: write what is on your mind,
+and the instant of each key you press picks a passage of the Quran.
+
+`Hira;` is a walk in the manner of the After Egypt game of TempleOS: a pilgrim
+climbs Jabal al-Nour by night to the cave of Hira, jumping the stones that roll
+down the path. At the cave the first revealed verses appear, and Enter opens
+`Ask`.
+
+The keyboard starts in AZERTY; `KbdUs;` switches to QWERTY, `KbdFr;` back.
+Ctrl+C stops the program running in the focused window. `Shutdown;` turns the
+machine off, `Reboot;` restarts it.
+
+
+## Sending programs to a running Z
+
+Z reads its serial port as the keyboard of the window in front, and a
+function or variable defined again replaces the old one. `tools/zsend.py`
+uses that to send `.zc` files to a Z that is already running: change a
+program, send it, run it again. No image to rebuild, no reboot. Only changes
+to the kernel (the C files) still need a new image.
+
+In QEMU:
+
+    make live                     # Z, with its serial port on build/serial.sock
+    make send F=sys/lila.zc       # from another shell; then Lila; in Z
+
+Between two VMware machines, a virtual serial cable joins them. In the
+settings of each machine add a Serial Port, "Use named pipe", the same name
+on both (for example `\\.\pipe\z`); on Z choose "This end is the server", on
+the Linux machine "This end is the client", and on both "The other end is a
+virtual machine". Then, on the Linux machine (in the group `dialout`):
+
+    tools/zsend.py /dev/ttyS0 sys/lila.zc
+    tools/zsend.py /dev/ttyS0 -e 'Lila;'
+
+A terminal must be the window in front in Z. Lines go one at a time, each
+waiting for the prompt, and sending stops at the first error with the
+message Z gave.
+## Windows
+
+| Action | How |
+|---|---|
+| Help on the program in front | F1 |
+| New terminal | F2, or `Term;` |
+| Run something in a new window | `Spawn("Bounce;");` |
+| Next window | F3, or click a window |
+| Close a window | F4, its `x`, or `Exit;` |
+| Move, resize | Drag the title bar; drag the bottom right corner |
+
+In QEMU, click once so that it takes the mouse. Ctrl+Alt+G gives it back,
+Ctrl+Alt+F leaves full screen, Ctrl+Alt+Q quits.
+
+How it works:
+
+- A task is a stack and a saved stack pointer. A task runs until it waits
+  for a key, sleeps, or reaches the top of a loop after its 10 ms are up:
+  the compiler puts a check there, so no interrupt ever switches tasks.
+- All tasks share one address space and one table of compiled functions:
+  what is defined in one terminal can be called from another.
+- A window keeps no picture of itself. The window manager is a task that
+  builds every frame from nothing, 30 times a second, when something
+  changed: for each window, back to front, it draws the grid of characters,
+  then the window's layer (what the program drew with `Plot`, `Line` and
+  the others; it stays until `Cls`), then calls the program's draw function
+  if it gave one with `DrawIt`. The finished frame is copied to the display.
+- A draw function that fails, or takes more than 100 ms, is dropped; the
+  window manager carries on.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `boot/boot.asm` | Boot sector: loads stage 2 and the kernel from disk |
-| `boot/stage2.asm` | Memory map, font, 640x480 video mode, page tables, switch to long mode |
-| `kernel/entry.asm` | Kernel entry; embeds `sys/boot.zc` |
-| `kernel/hw.c` | Interrupts, timer, keyboard, serial port, PC speaker |
-| `kernel/gfx.c` | Framebuffer drawing and the 80x60 text console |
+| `boot/stage2.asm` | Memory map, font, video mode, page tables, switch to long mode |
+| `kernel/entry.asm` | Kernel entry; embeds the ZC programs of `sys/` |
+| `kernel/hw.c` | Interrupts, timer, keyboard, mouse, serial port, PC speaker |
+| `kernel/gfx.c` | Drawing into a frame: pixels, lines, circles, characters |
+| `kernel/task.c` | Tasks, switching between them, and each window's text |
+| `kernel/win.c` | The window manager |
 | `kernel/heap.c` | Memory allocator |
 | `kernel/zc.c` | The ZC compiler (source text to x86-64 machine code, one pass) |
-| `kernel/shell.c` | The prompt, and the functions ZC code can call |
-| `sys/boot.zc` | Startup script, written in ZC and compiled at boot |
+| `kernel/shell.c` | The terminals, and the functions ZC code can call |
+| `kernel/math.c` | Sines, square roots and angles in whole numbers |
+| `kernel/tex.c` | Textures stretched over walls and floors |
+| `sys/*.zc` | Programs written in ZC, compiled when Z starts; `boot.zc` comes last |
+| `tools/zsend.py` | Sends `.zc` files to a running Z over its serial port |
+| `tools/vscode-zc/` | Syntax colouring and snippets for `.zc` files in VS Code; see its README |
+| `tools/mkiso.py` | Wraps the boot image in a CD image |
 
 ## Memory map
 
@@ -45,11 +218,11 @@ Ctrl+C stops a running program.
 | `0x0500` | 8x8 font copied from the video ROM |
 | `0x1000`-`0x6FFF` | Page tables: first 4 GiB mapped one-to-one |
 | `0x7000` | BIOS memory map |
-| `0x7400` | Video mode information |
+| `0x7400` | Information on the video mode that was set |
 | `0x7C00`, `0x7E00` | Boot sector, stage 2 |
 | `0x10000` | Kernel (up to 512 KiB) |
-| up to `0x200000` | Stack, growing down |
-| `0x200000` and up | Heap |
+| up to `0x200000` | Stack of the first task, growing down |
+| `0x200000` and up | Heap: the other stacks, frames, compiled code |
 
 ## The ZC language
 
@@ -62,4 +235,27 @@ A C-like language in the spirit of HolyC.
 - `if` `else` `while` `for` `break` `continue` `return`, and the C operators
   except `?:`, the comma operator, casts and `sizeof`.
 - At most 6 arguments per call. A function must be defined before it is used.
+- `&Function` is the address of a function, as a number.
 - No structs, no floating point, no preprocessor.
+
+Drawing functions take coordinates in pixels from the top left of the
+window, and colours from 0 to 15:
+
+| Function | What it does |
+|---|---|
+| `Plot(x, y, c)` `Line(x0, y0, x1, y1, c)` | A pixel, a line |
+| `Rect(x, y, w, h, c)` `Circle(x, y, r, c)` | Filled shapes |
+| `Text(x, y, "text", c)` | Text at any position |
+| `Pen(c)` `Tri(x0, y0, x1, y1, x2, y2)` | A filled triangle, in the colour of the pen |
+| `RGB(r, g, b)` | A colour from 216, each part 0 to 5, beside the usual 0 to 15 |
+| `Sin(a)` `Cos(a)` `ATan2(y, x)` `Sqrt(n)` | Whole numbers: angles in 1/100 degree, sines times 65536 |
+| `Key(code)` | Is the key with this scan code held down? |
+| `TexNew(w, h)` `TexInto(t)` `TexFree(t)` | A texture; draw into it, then `TexInto(0)`. Colour 255 leaves a hole |
+| `Strip(t, u, x, y, height, width)` `Shade(n)` | Column `u` of a texture, stretched; `Shade` darkens, 0 to 3 |
+| `Floor(t, p, horizon)` | A textured floor in perspective; `p` is described in `kernel/tex.c` |
+| `WinW` `WinH` | Size of the window |
+| `MsX` `MsY` `MsB` | The mouse, and its buttons (1 left, 2 right, 4 middle) |
+| `Cls` | Erase the text and the drawing |
+| `DrawIt(&F)` | Call `U0 F(I64 w, I64 h)` for every frame; `DrawIt(0)` stops |
+
+`Help;` lists every function.
