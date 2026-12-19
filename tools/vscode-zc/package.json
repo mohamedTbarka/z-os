@@ -1,0 +1,25 @@
+{
+  "name": "zc",
+  "displayName": "ZC (the language of Z)",
+  "description": "Syntax colouring, brackets, comments and snippets for .zc files.",
+  "version": "0.1.0",
+  "publisher": "z",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "zc",
+        "aliases": ["ZC", "zc"],
+        "extensions": [".zc"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "zc", "scopeName": "source.zc", "path": "./syntaxes/zc.tmLanguage.json" }
+    ],
+    "snippets": [
+      { "language": "zc", "path": "./snippets/zc.json" }
+    ]
+  }
+}

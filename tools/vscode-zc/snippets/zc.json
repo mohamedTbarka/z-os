@@ -1,0 +1,67 @@
+{
+  "Function": {
+    "prefix": "fn",
+    "body": ["${1|U0,I64|} ${2:Name}(${3})", "{", "  $0", "}"],
+    "description": "A function"
+  },
+  "For loop": {
+    "prefix": "for",
+    "body": ["for (${1:i} = 0; ${1:i} < ${2:n}; ${1:i}++) {", "  $0", "}"],
+    "description": "A counting loop"
+  },
+  "While loop": {
+    "prefix": "while",
+    "body": ["while (${1:1}) {", "  $0", "}"],
+    "description": "A loop"
+  },
+  "If": {
+    "prefix": "if",
+    "body": ["if (${1}) {", "  $0", "}"],
+    "description": "A condition"
+  },
+  "Print": {
+    "prefix": "pr",
+    "body": ["\"${1:%d}\\\\n\", ${2:x};"],
+    "description": "A string statement prints"
+  },
+  "Program with a frame function": {
+    "prefix": "prog",
+    "body": [
+      "U0 ${1:Name}Draw(I64 w, I64 h)",
+      "{",
+      "  Rect(0, 0, w, h, RGB(0, 0, 1));",
+      "  $0",
+      "  Text(8, h - 10, \"Esc: leave\", RGB(2, 2, 3));",
+      "}",
+      "",
+      "U0 ${1:Name}()",
+      "{",
+      "  I64 k;",
+      "  Program(\"${1:Name}\");",
+      "  Cls;",
+      "  DrawIt(&${1:Name}Draw);",
+      "  while (1) {",
+      "    k = GetChar;",
+      "    if (k == 27) break;",
+      "  }",
+      "  DrawIt(0);",
+      "}"
+    ],
+    "description": "A program that draws every frame and leaves on Esc"
+  },
+  "Key loop without waiting": {
+    "prefix": "keys",
+    "body": [
+      "while (1) {",
+      "  k = KeyHit;",
+      "  if (k == 27) break;",
+      "  if (k == 128) ${1:up};",
+      "  if (k == 129) ${2:down};",
+      "  if (k == 130) ${3:left};",
+      "  if (k == 131) ${4:right};",
+      "  Sleep(20);",
+      "}"
+    ],
+    "description": "Arrows are 128 up, 129 down, 130 left, 131 right; 27 is Esc"
+  }
+}
