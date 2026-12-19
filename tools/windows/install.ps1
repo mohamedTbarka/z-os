@@ -28,7 +28,13 @@ $ErrorActionPreference = "Stop"
 $dir = Join-Path $env:LOCALAPPDATA "Z"
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $script = Join-Path $dir "z-send.ps1"
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot "z-send.ps1") -Destination $script -Force
+$source = Join-Path $PSScriptRoot "z-send.ps1"
+if (-not (Test-Path -LiteralPath $source)) {
+    Write-Host "z-send.ps1 is not next to install.ps1, in $PSScriptRoot."
+    Write-Host "Download it too (tools/windows/z-send.ps1), into the same folder, and run install.ps1 again."
+    exit 1
+}
+Copy-Item -LiteralPath $source -Destination $script -Force
 Unblock-File -LiteralPath $script
 
 $powershell = Join-Path $PSHOME "powershell.exe"

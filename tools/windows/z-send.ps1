@@ -22,8 +22,9 @@
   powershell -ExecutionPolicy Bypass -File z-send.ps1 C:\Users\me\Documents\notes.pdf
 #>
 param(
-    [Parameter(ValueFromRemainingArguments = $true)][string[]] $Files,
-    [string] $Pipe = "zwin"
+    # Position 0: without it, PowerShell gives the first file to -Pipe.
+    [Parameter(Position = 0, ValueFromRemainingArguments = $true)][string[]] $Files,
+    [Parameter()][string] $Pipe = "zwin"
 )
 
 $ErrorActionPreference = "Stop"
@@ -161,6 +162,7 @@ public static class ZSend
 
 if (-not $Files -or $Files.Count -eq 0) {
     Write-Host "Usage: z-send.ps1 file..."
+    Read-Host "Enter to close"
     exit 2
 }
 
