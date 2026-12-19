@@ -105,6 +105,7 @@ typedef struct Task {
     int cx, cy;
     u8 fg, bg, cursor;
     u8 daemon, colour;              /* a background task, and its colour in the top bar */
+    u8 gridded;                     /* its program wrote the text grid itself (Cell) */
     u64 spoke;                      /* when it last spoke in the top bar (Say) */
     u8 *layer;                      /* what it drew, or NULL: see win.c */
     void (*draw)(i64 w, i64 h);     /* called for every frame */

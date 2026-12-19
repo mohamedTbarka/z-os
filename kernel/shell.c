@@ -27,6 +27,10 @@ __attribute__((noreturn)) static void stop(const char *why)
         wm_draw_abort(why);
     if (cur->daemon)
         ksnprintf(last_words[cur->slot], sizeof last_words[0], "%s", why);
+    if (cur->gridded) {                 /* a full-screen program: do not leave it behind */
+        wm_clear();
+        cur->gridded = 0;
+    }
     snd(0);
     key_flush();
     cur->brk = 0;
@@ -148,6 +152,7 @@ static i64 b_cell(i64 col, i64 row, i64 ch, i64 attr)
     if (!t->cols || col < 0 || row < 0 || col >= t->cols || row >= t->rows)
         return 0;
     CELLS(t, row)[col] = (u8)ch | (attr & 15) << 8 | (attr >> 4 & 15) << 12;
+    t->gridded = 1;
     wm_dirty = 1;
     return 0;
 }
@@ -531,6 +536,7 @@ static void terminal(void *arg)
             cur->prog = NULL;
             run(tm->input);
             cur->prog = NULL;
+            cur->gridded = 0;
         }
     }
 }
