@@ -34,7 +34,11 @@ void fmt(void (*put)(char), const char *f, __builtin_va_list ap)
         }
         f++;
         char pad = ' ';
-        int width = 0;
+        int width = 0, left = 0;
+        if (*f == '-') {                /* %-12s: on the left, padded after */
+            left = 1;
+            f++;
+        }
         if (*f == '0') {
             pad = '0';
             f++;
@@ -75,10 +79,12 @@ void fmt(void (*put)(char), const char *f, __builtin_va_list ap)
             int len = 0;
             while (s[len])
                 len++;
-            while (len++ < width)
+            while (!left && len++ < width)
                 put(' ');
             while (*s)
                 put(*s++);
+            while (left && len++ < width)
+                put(' ');
             break;
         }
         case '%':
