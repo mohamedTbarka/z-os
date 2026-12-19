@@ -135,6 +135,19 @@ static int escape(const char **ps)
     case 'b': return '\b';
     case 'e': return 27;
     case '0': return 0;
+    case 'x': {                         /* "\x82": a byte, such as a letter of code page 437 */
+        int v = 0;
+        for (int i = 0; i < 2; i++) {
+            int d = **ps;
+            int h = d >= '0' && d <= '9' ? d - '0' : d >= 'a' && d <= 'f' ? d - 'a' + 10 :
+                    d >= 'A' && d <= 'F' ? d - 'A' + 10 : -1;
+            if (h < 0)
+                break;
+            v = v * 16 + h;
+            (*ps)++;
+        }
+        return v;
+    }
     }
     return c;
 }
