@@ -1136,6 +1136,12 @@ static void put437(Buf *b, u32 u)
             add(b, near[i].s, slen(near[i].s));
             return;
         }
+    if (u >= 0x100 && u < 0x180) {      /* Latin Extended-A: the letter without its mark (Kitar\u014d) */
+        static const char base[] = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlL"
+                                   "lLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+        add1(b, base[u - 0x100]);
+        return;
+    }
     if (u >= 0xE000 && u < 0xF900)      /* private use: a symbol font's bullet, most often */
         return;
     add1(b, '?');
@@ -1908,6 +1914,61 @@ static void play(Page_ *g, const u8 *s, i64 n, Val res, M ctm, int depth)
     kfree(op);
 }
 
+/* A paragraph comes out as the lines of the page, each as wide as the page.
+ * A reader with a narrower window would cut every one of them and leave a
+ * word alone on the next line, so a line that reaches the right of the page
+ * goes on into the next one: the reader wraps the paragraph again to its own
+ * width. Headings, pictures, list items, lines of a table of contents and
+ * short lines (verse, addresses) keep their ends. */
+static int item(const u8 *l)
+{
+    if (*l == 0xF9 || *l == 0xFA || *l == 0xFE || *l == '-' || *l == '*')
+        return 1;                           /* a bullet */
+    int k = 0;
+    while (l[k] >= '0' && l[k] <= '9')
+        k++;
+    return k && k < 4 && (l[k] == '.' || l[k] == ')') && l[k + 1] == ' ';   /* 1. or 2) */
+}
+
+static long reflow(u8 *t, long n)
+{
+    long longest = 0;
+    for (long i = 0, s = 0; i <= n; i++)
+        if (i == n || t[i] == 10) {
+            if (t[s] != 2 && t[s] != 1 && i - s > longest)
+                longest = i - s;
+            s = i + 1;
+        }
+    if (longest < 50)
+        return n;
+    long w = 0, s = 0;                      /* where the line being copied starts, in t */
+    for (long i = 0; i < n; i++) {
+        u8 c = t[i];
+        if (c != 10) {
+            t[w++] = c;
+            continue;
+        }
+        long len = i - s;
+        const u8 *next = t + i + 1;
+        int toc = len > 6 && t[i - 1] >= '0' && t[i - 1] <= '9';
+        for (long k = s; toc && k + 3 < i; k++)
+            if (t[k] == '.' && t[k + 1] == '.' && t[k + 2] == '.' && t[k + 3] == '.')
+                toc = 2;
+        int join = len >= longest * 7 / 10 && t[s] != 2 && t[s] != 1 && toc != 2 &&
+                   i + 1 < n && *next != 10 && *next != 2 && *next != 1 && *next != ' ' && !item(next);
+        if (!join) {
+            t[w++] = 10;
+        } else if (t[i - 1] == '-' && i - 2 >= s && t[i - 2] != ' ') {
+            /* peut-|on: the hyphen stays, without a space */
+        } else {
+            t[w++] = ' ';
+        }
+        s = i + 1;
+    }
+    t[w] = 0;
+    return w;
+}
+
 long pdf_text(Pdf *p, long page, unsigned char *out, long max)
 {
     if (!p || page < 0 || page >= p->npage || max < 1)
@@ -1959,12 +2020,31 @@ long pdf_text(Pdf *p, long page, unsigned char *out, long max)
         i64 s = g->start[i], e = i + 1 < g->nline ? g->start[i + 1] : g->text.n;
         if (g->size[i] > 0 && body && g->size[i] >= body * 5 / 4 && n < max - 1)
             out[n++] = 2;
-        for (i64 k = s; k < e && n < max - 1; k++)
+        for (i64 k = s; k < e && n < max - 1; k++) {
+            /* The dots that lead a table of contents to its page numbers,
+             * ". . . . . . 12": four of them are enough on a narrow screen. */
+            i64 j = k, dots = 0;
+            while (j < e && g->text.p[j] == '.') {
+                dots++;
+                j++;
+                while (j < e && g->text.p[j] == ' ')
+                    j++;
+            }
+            if (dots >= 6) {
+                while (n > 0 && out[n - 1] == ' ')
+                    n--;
+                for (const char *d = " .... "; *d && n < max - 1; d++)
+                    out[n++] = *d;
+                k = j - 1;
+                continue;
+            }
             out[n++] = g->text.p[k];
+        }
     }
     while (n > 0 && out[n - 1] == 10)
         n--;
     out[n] = 0;
+    n = reflow(out, n);
     for (int i = 0; i < g->nfont; i++)
         free_font(&g->font[i]);
     kfree(g->font);
