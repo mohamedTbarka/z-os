@@ -23,7 +23,7 @@ QEMU := qemu-system-x86_64 -drive format=raw,file=$(IMG)
 ISO := $(BUILD)/z.iso
 CD_LBA := 24                # where tools/mkiso.py puts the boot image
 
-.PHONY: all iso run live send test boot-test iso-test clean
+.PHONY: all iso run live send put test boot-test iso-test clean
 
 all: $(IMG)
 
@@ -37,7 +37,7 @@ $(BUILD)/stage2.bin: boot/stage2.asm | $(BUILD)
 	nasm -f bin $(ASDEFS) -o $@ $<
 
 # What Z compiles when it starts: the programs, then boot.zc and its banner.
-SYS := sys/zellige.zc sys/sky.zc sys/mosque.zc sys/riad.zc sys/talisman.zc sys/lila.zc sys/knots.zc sys/salt.zc sys/jadwal.zc sys/hjab.zc sys/jelbana.zc sys/shams.zc sys/edit.zc sys/khzana.zc sys/mlouk.zc sys/help.zc sys/boot.zc
+SYS := sys/zellige.zc sys/sky.zc sys/mosque.zc sys/riad.zc sys/talisman.zc sys/lila.zc sys/knots.zc sys/salt.zc sys/jadwal.zc sys/hjab.zc sys/jelbana.zc sys/shams.zc sys/edit.zc sys/khzana.zc sys/desk.zc sys/mlouk.zc sys/help.zc sys/boot.zc
 
 $(BUILD)/sys.zc: $(SYS) | $(BUILD)
 	for f in $(SYS); do echo "//: $$(basename $$f)"; cat $$f; done > $@
@@ -85,13 +85,18 @@ $(KZ):
 run: $(IMG) | $(KZ)
 	$(QEMU) $(DISK) $(VIEW) -serial stdio
 
-# Z with its serial port on a socket: tools/zsend.py sends files to it while
-# it runs (make send F=sys/lila.zc), no rebuilding.
+# Z with its serial ports on sockets: tools/zsend.py sends programs to it
+# while it runs (make send F=sys/lila.zc), no rebuilding, and tools/zput.py
+# puts files on its desktop (make put F=doc.pdf).
 live: $(IMG) | $(KZ)
-	$(QEMU) $(DISK) $(VIEW) -serial unix:$(BUILD)/serial.sock,server=on,wait=off
+	$(QEMU) $(DISK) $(VIEW) -serial unix:$(BUILD)/serial.sock,server=on,wait=off \
+	    -serial unix:$(BUILD)/serial2.sock,server=on,wait=off
 
 send:
 	tools/zsend.py $(BUILD)/serial.sock $(F)
+
+put:
+	tools/zput.py $(BUILD)/serial2.sock $(F)
 
 # The compiler on its own, as an ordinary Linux program.
 test: | $(BUILD)

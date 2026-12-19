@@ -8,13 +8,13 @@
 //
 //   Chamharouch  the king and judge of the djinn: brings back those who fall
 //   Jilali       white, who opens the lila: opens each thing at its hour
-//   Bouderbala   of the patched cloak: carries files to Linux, piece by piece
+//   Bouderbala   of the patched cloak: buries files, and carries them across the sea
 //   Moussa       blue, of the sea: keeps the sea of memory
 //   Hammou       red, of the knife: watches the programs that eat the processor
 //   Mimoun       black: keeps the night, a veil when nobody is there
 //   Chorfa       green, of the lineage: keep the kernel as it was born
 //   Mira         yellow, of joy: sings for everyone
-//   Malika       violet, of perfume: incense on the desktop
+//   Malika       violet, of perfume: incense and the icons on the desktop
 //   Aicha        of the river: stirs Rand with the rhythm of your hands
 //
 // The names and natures are the tradition's; the jobs are this program's
@@ -346,16 +346,18 @@ U0 MkJilali()
 // His derbala is cut from many pieces. Each file that Edit saves, he buries
 // in the khzana when there is a disk (sys/khzana.zc), and he sends it, piece
 // by piece, over the serial port when nobody types. On Linux,
-// tools/zsend.py PORT --keep DIR puts the pieces together again.
+// tools/zsend.py PORT --keep DIR puts the pieces together again. And he
+// brings files back from over there: what Windows or Linux sends on the
+// second serial port (sys/desk.zc) lands on the desktop.
 
-I64 bd_on = 2, bd_n = 0, bd_buried = 0, bd_kbuf = 0, bd_warned[64], bd_warn = -100000;   // bd_on 2: across the sea only without a khzana
+I64 bd_on = 2, bd_n = 0, bd_buried = 0, bd_in = 0, bd_warned[64], bd_warn = -100000;   // bd_on 2: across the sea only without a khzana
 
 U0 BdSend(I64 i)
 {
   I64 off = 0, n, total, at, piece = MAlloc(600);
-  U8 *t = FlCopy(fl_text[i]);
+  U8 *t = FlDup(i);
   U8 *p = piece;
-  total = StrLen(t);
+  total = fl_len[i];
   while (1) {
     n = total - off;
     if (n > 512) n = 512;
@@ -382,12 +384,27 @@ U0 Carry(I64 on)
   else "Bouderbala no longer crosses the sea.\n";
 }
 
+// A file arrives from over the sea: he says so, and Malika shows it.
+U0 BdArrive(I64 me)
+{
+  I64 i = DkListen(mk_stat[me]), k;
+  if (i == 0 - 2) return;
+  if (i < 0) { MkSay(me, "%s did not cross the sea: %s", dk_name, dk_why, 0); return; }
+  bd_in++;
+  k = fl_len[i] / 1024;
+  if (DkIsPdf(i)) MkSay(me, "brought %s across the sea, %d KiB: a scroll on the desktop", fl_name[i], k, 0);
+  else MkSay(me, "brought %s across the sea, %d KiB: on the desktop", fl_name[i], k, 0);
+  Sing("G4 D5 G5");
+}
+
 U0 MkBouderbala()
 {
-  I64 me = MkFind("Bouderbala"), i, v, t, why;
-  if (!bd_kbuf) bd_kbuf = MAlloc(262144 + 512);
+  I64 me = MkFind("Bouderbala"), i, v, t, why, k, n;
   while (1) {
-    Sleep(2000);
+    for (k = 0; k < 40; k++) {          // two seconds, listening to the second serial port
+      BdArrive(me);
+      Sleep(50);
+    }
     if (kz_disk < 0) {                  // nowhere to bury: say so when a file is saved
       for (i = 0; i < fl_n; i++) {
         if (bd_warned[i] == fl_ver[i] || !fl_ver[i]) continue;
@@ -403,13 +420,15 @@ U0 MkBouderbala()
       for (i = 0; i < fl_n; i++) {
         if (kz_ver[i] == fl_ver[i]) continue;
         v = fl_ver[i];
-        t = FlCopy(fl_text[i]);         // Edit may save again while he digs
-        why = KzBury(fl_name[i], t, StrLen(t), bd_kbuf);
+        n = fl_len[i];
+        t = FlDup(i);                   // Edit may save again while he digs
+        if (!t) continue;
+        why = KzBury(fl_name[i], t, n, fl_desk[i]);
         kz_ver[i] = v;
         if (why) MkSay(me, "could not bury %s: %s", fl_name[i], why, 0);
         else {
           bd_buried++;
-          MkSay(me, "buried %s in the khzana, %d bytes", fl_name[i], StrLen(t), 0);
+          MkSay(me, "buried %s in the khzana, %d bytes", fl_name[i], n, 0);
         }
         Free(t);
       }
@@ -418,12 +437,14 @@ U0 MkBouderbala()
       for (i = 0; i < fl_n; i++) {
         if (fl_sent[i] == fl_ver[i]) continue;
         fl_sent[i] = fl_ver[i];
+        if (fl_bin[i] || fl_len[i] > 262144) continue;    // zsend.py takes texts
         BdSend(i);
         bd_n++;
         if (kz_disk < 0) MkSay(me, "carried %s across the sea, %d bytes", fl_name[i], fl_len[i], 0);
       }
     }
-    if (kz_disk >= 0) MkStat(me, "%d files in the khzana (disk %d), %d crossings", KzCount, kz_disk, bd_n);
+    if (kz_disk >= 0 && bd_in) MkStat(me, "%d files in the khzana (disk %d), %d brought from over the sea", KzCount, kz_disk, bd_in);
+    else if (kz_disk >= 0) MkStat(me, "%d files in the khzana (disk %d), %d crossings", KzCount, kz_disk, bd_n);
     else if (bd_on) MkStat(me, "no khzana; %d crossings to zsend.py --keep", bd_n, 0, 0);
     else MkStat(me, "no khzana, and he rests; Carry(1);", 0, 0, 0);
   }
@@ -604,6 +625,18 @@ U0 MkMimoun()
 
 I64 ch_h[160], ch_np = 0, ch_checks = 0, ch_bad = -1, ch_kz = 0, ch_kzdamaged = 0, ch_kzbad = -1, ch_kbuf = 0;
 
+// One file read again, a large one a piece at a time: its length, or < 0.
+I64 ChRead(I64 s)
+{
+  I64 b, n;
+  if (KzLen(s) <= 262144) return KzRead2(s, ch_kbuf, 1);
+  b = KzLoad(s, 1);
+  n = kz_n;
+  if (b) Free(b);
+  if (n == 0 - 3) return 0;            // no memory now: not the disk's fault
+  return n;
+}
+
 // Every minute they read each file buried in the khzana again: its
 // fingerprint must be the one written in the directory. A file read while
 // Bouderbala buries it is read once more before anything is said.
@@ -614,9 +647,9 @@ U0 ChKhzana(I64 me)
   if (!ch_kbuf) ch_kbuf = MAlloc(262144 + 512);
   for (s = 0; s < 64; s++) {
     if (!KzUsed(s)) continue;
-    if (KzRead(s, ch_kbuf) < 0) {
+    if (ChRead(s) < 0) {
       Sleep(500);
-      if (KzUsed(s) && KzRead(s, ch_kbuf) < 0) {
+      if (KzUsed(s) && ChRead(s) < 0) {
         if (ch_kzbad != s) {
           ch_kzbad = s;
           MkSay(me, "%s is not as it was buried: the disk is damaged", KzEntry(s), 0, 0);
@@ -671,6 +704,8 @@ U0 MkChorfa()
 //
 // A brass mbekhra in the corner of the desktop. Its smoke takes the colour of
 // whoever spoke last, and the foot of the desktop the colour of the hour.
+// She keeps the icons of the files that came from over the sea: a click
+// chooses one, a double click opens it, and Jilali opens the door.
 
 I64 ml_tint = 0;
 
@@ -701,6 +736,22 @@ U0 MalikaDesk(I64 w, I64 h)
   for (i = 0; i < 5; i++) {
     if ((t / 120 + i * 3) % 4) Plot(bx - 6 + i * 3, by - 9, 12); else Plot(bx - 6 + i * 3, by - 9, 14);
   }
+  DeskIcons(w, h);
+}
+
+U0 MlClick(I64 me)
+{
+  I64 c = DeskClick, i, x, y;
+  if (c < 0) return;
+  x = c >> 16 & 65535;
+  y = c & 65535;
+  i = DkHit(x, y);
+  if (i < 0) { dk_sel = 0 - 1; return; }
+  if (c >> 32 & 1) {
+    MkSay(me, "the smoke parts: Jilali opens the door to %s", fl_name[i], 0, 0);
+    Open(fl_name[i]);
+  }
+  dk_sel = i;
 }
 
 U0 MkMalika()
@@ -719,6 +770,7 @@ U0 MkMalika()
     }
     Layer(0, &MalikaDesk);              // ten times a second: smoke is slow
     n++;
+    MlClick(me);
     Sleep(100);
   }
 }

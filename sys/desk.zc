@@ -1,0 +1,306 @@
+// Desk: files that come from outside, and their icons on the desktop.
+//
+// A file sent from Windows (tools/windows/z-send.ps1, in the Send to menu)
+// or from Linux (tools/zput.py) arrives on the second serial port. Bouderbala,
+// who carries files across the sea, takes it in: it lands on the desktop,
+// and in the khzana when there is one. Malika keeps the desktop: a double
+// click on an icon opens the file, a PDF in Azima, a text in Edit.
+//
+// What goes over the wire, each line ended by a newline:
+//   sender  ZPUT size hash name       hash: Hash() of the whole file
+//   Z       OK 0                      or NO and the reason
+//   sender  D offset length hash      then length bytes, as they are
+//   Z       OK next                   or RE offset: send again from there
+//   sender  END
+//   Z       DONE                      or BAD
+// Hash is FNV-1a over 64 bits, shifted right once; a part is 8 KiB at most.
+
+I64 dk_line = 0, dk_reply = 0, dk_name = 0, dk_lab = 0, dk_pos = 0, dk_back = -1;
+I64 dk_sel = -1, dk_w = 800, dk_h = 600, dk_x = 0, dk_y = 0, dk_got = 0, dk_total = 0, dk_why = 0;
+dk_line = MAlloc(256);
+dk_reply = MAlloc(64);
+dk_name = MAlloc(40);
+dk_lab = MAlloc(16);
+
+// ---- the wire ----
+
+// A byte from the second serial port, waiting ms at most; -1 if none came.
+I64 DkByte(I64 ms)
+{
+  I64 c, t0 = Ticks;
+  if (dk_back >= 0) { c = dk_back; dk_back = -1; return c; }
+  while (1) {
+    c = Com2In;
+    if (c >= 0) return c;
+    if (Ticks - t0 >= ms) return -1;
+    Sleep(1);
+  }
+}
+
+// A line into dk_line, without its newline; its length, or -1 if the wire
+// went quiet for ms.
+I64 DkLine(I64 ms)
+{
+  I64 n = 0, c;
+  U8 *l = dk_line;
+  while (1) {
+    c = DkByte(ms);
+    if (c < 0) return -1;
+    if (c == 10) break;
+    if (c != 13 && n < 250) { l[n] = c; n++; }
+  }
+  l[n] = 0;
+  return n;
+}
+
+// n bytes into p, each arriving within ms of the one before; how many came.
+I64 DkBytes(U8 *p, I64 n, I64 ms)
+{
+  I64 at = 0, k, t0 = Ticks;
+  while (at < n) {
+    k = Com2Read(p + at, n - at);
+    if (k > 0) { at += k; t0 = Ticks; continue; }
+    if (Ticks - t0 >= ms) break;
+    Sleep(1);
+  }
+  return at;
+}
+
+// Throw away what arrives until the wire has been quiet for 100 ms.
+U0 DkFlush()
+{
+  dk_back = -1;
+  while (DkByte(100) >= 0) {}
+}
+
+U0 DkSend(U8 *s) { Com2Out(s, StrLen(s)); }
+
+U0 DkAgain(I64 from)
+{
+  DkFlush;
+  StrPrint(dk_reply, 64, "RE %d\n", from);
+  DkSend(dk_reply);
+}
+
+I64 DkNum()
+{
+  I64 v = 0;
+  U8 *l = dk_line;
+  while (l[dk_pos] == ' ') dk_pos++;
+  while (l[dk_pos] >= '0' && l[dk_pos] <= '9') { v = v * 10 + l[dk_pos] - '0'; dk_pos++; }
+  return v;
+}
+
+I64 DkStarts(U8 *s)
+{
+  I64 i = 0;
+  U8 *l = dk_line;
+  while (s[i]) { if (l[i] != s[i]) return 0; i++; }
+  return 1;
+}
+
+// The name a file gets in Z: 31 letters at most, extension kept, and only
+// letters, digits, - _ and the dot. "Mon document.pdf" is Mon_document.pdf.
+U0 DkName(U8 *from)
+{
+  I64 n = StrLen(from), i, j = 0, c;
+  U8 *d = dk_name;
+  for (i = 0; i < n; i++) {
+    if (n > 31 && i == 24) i = n - 7;   // keep the end, where the extension is
+    c = from[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-')) c = '_';
+    d[j] = c;
+    j++;
+  }
+  if (!j) { d[0] = 'x'; j = 1; }
+  d[j] = 0;
+}
+
+// Text from Windows: carriage returns out, accents into Z's letters.
+I64 DkText(I64 b, I64 n)
+{
+  I64 t = MAlloc(n * 3 + 1), m;
+  if (!t) return b;
+  m = To437(b, n, t, n * 3 + 1);
+  Free(b);
+  dk_got = m;
+  return t;
+}
+
+// Take in a file whose ZPUT line is in dk_line; stat is where to say how it
+// goes (a mlk's status). The file's index in Edit's files, or -1 and dk_why.
+I64 DkReceive(U8 *stat)
+{
+  I64 n, h, got = 0, off, len, ph, b, k;
+  U8 *l = dk_line;
+  dk_pos = 5;
+  n = DkNum;
+  h = DkNum;
+  while (l[dk_pos] == ' ') dk_pos++;
+  DkName(dk_line + dk_pos);
+  dk_total = n;
+  if (n <= 0 || n > 8388608) { DkSend("NO larger than 8 MiB\n"); dk_why = "larger than 8 MiB"; return -1; }
+  if (FlFind(dk_name) < 0 && fl_n == 64) { DkSend("NO 64 files already\n"); dk_why = "64 files already"; return -1; }
+  b = MAlloc(n + 1);
+  if (!b) { DkSend("NO no memory\n"); dk_why = "no memory for it"; return -1; }
+  DkSend("OK 0\n");
+  while (1) {
+    StrPrint(stat, 96, "carrying %s across the sea: %d of %d KiB", dk_name, got / 1024, n / 1024);
+    k = DkLine(15000);
+    if (k < 0) { Free(b); dk_why = "the sea went quiet"; return -1; }
+    if (DkStarts("D ")) {
+      dk_pos = 2;
+      off = DkNum;
+      len = DkNum;
+      ph = DkNum;
+      if (off != got || len <= 0 || len > 65536 || off + len > n) { DkAgain(got); continue; }
+      if (DkBytes(b + off, len, 2000) < len || Hash(b + off, len) != ph) { DkAgain(got); continue; }
+      got += len;
+      StrPrint(dk_reply, 64, "OK %d\n", got);
+      DkSend(dk_reply);
+    } else if (DkStarts("END")) {
+      if (got != n || Hash(b, n) != h) { DkSend("BAD\n"); Free(b); dk_why = "it arrived damaged"; return -1; }
+      DkSend("DONE\n");
+      dk_got = n;
+      if (!FlIsBin(b, n)) b = DkText(b, n);
+      FlKeepBin(dk_name, b, dk_got, 1);
+      return FlFind(dk_name);
+    } else if (DkStarts("ZPUT ")) {
+      Free(b);                            // the sender began again
+      return DkReceive(stat);
+    } else if (DkStarts("ABORT")) {
+      Free(b);
+      dk_why = "the sender gave up";
+      return -1;
+    } else {
+      DkAgain(got);
+    }
+  }
+}
+
+// Called often by Bouderbala: -2 if nothing came, else what DkReceive gives.
+I64 DkListen(U8 *stat)
+{
+  I64 c = Com2In;
+  if (c < 0) return -2;
+  dk_back = c;
+  if (DkLine(2000) < 0 || !DkStarts("ZPUT ")) { DkFlush; return -2; }
+  return DkReceive(stat);
+}
+
+// ---- the icons ----
+
+I64 DkIsPdf(I64 i)
+{
+  U8 *p = fl_text[i];
+  return fl_len[i] >= 4 && p[0] == '%' && p[1] == 'P' && p[2] == 'D' && p[3] == 'F';
+}
+
+// Where the k-th icon goes: in a row along the foot of the desktop, under
+// the first terminal and left of Malika's incense; a second row above it.
+U0 DkPos(I64 k)
+{
+  I64 per = (dk_w - 150) / 92;
+  if (per < 1) per = 1;
+  dk_x = 12 + k % per * 92;
+  dk_y = dk_h - 62 - k / per * 72;
+}
+
+// A sealed scroll for a PDF, a sheet for a text, a small chest for the rest.
+U0 DkIcon(I64 x, I64 y, I64 i, I64 lit)
+{
+  I64 j, parch = RGB(5, 5, 3), ink = RGB(2, 1, 0);
+  if (lit) Rect(x - 4, y - 4, 40, 44, RGB(1, 1, 0));
+  if (DkIsPdf(i)) {
+    Rect(x + 2, y + 4, 28, 28, parch);
+    Rect(x, y, 32, 5, 6);                 // the rods it is rolled on
+    Rect(x, y + 31, 32, 5, 6);
+    Rect(x - 1, y + 1, 2, 3, 14);
+    Rect(x + 31, y + 1, 2, 3, 14);
+    Rect(x - 1, y + 32, 2, 3, 14);
+    Rect(x + 31, y + 32, 2, 3, 14);
+    for (j = 0; j < 5; j++) Rect(x + 6, y + 8 + j * 4, 16 - (j * 7) % 9, 1, ink);
+    Circle(x + 24, y + 26, 5, 4);          // the seal
+    Circle(x + 24, y + 26, 4, 12);
+    Plot(x + 24, y + 26, 14);
+  } else if (!fl_bin[i]) {
+    Rect(x + 4, y, 22, 36, 15);
+    Pen(15);
+    Tri(x + 26, y, x + 26, y + 8, x + 34, y + 8);
+    Rect(x + 26, y + 8, 8, 28, 15);
+    Line(x + 26, y, x + 34, y + 8, 7);
+    for (j = 0; j < 6; j++) Rect(x + 8, y + 10 + j * 4, 20 - (j * 5) % 11, 1, 8);
+  } else {
+    Rect(x, y + 10, 32, 22, 6);
+    Rect(x - 1, y + 6, 34, 6, RGB(3, 2, 0));
+    Rect(x, y + 18, 32, 2, 14);
+    Rect(x + 13, y + 16, 6, 7, 14);
+  }
+}
+
+// Drawn with the desktop, ten times a second, by Malika.
+U0 DeskIcons(I64 w, I64 h)
+{
+  I64 i, k = 0, n, j, c;
+  U8 *lab = dk_lab;
+  U8 *s;
+  dk_w = w;
+  dk_h = h;
+  for (i = 0; i < fl_n; i++) {
+    if (!fl_desk[i]) continue;
+    DkPos(k);
+    if (dk_y < 24) break;
+    DkIcon(dk_x + 30, dk_y, i, i == dk_sel);
+    s = fl_name[i];
+    n = StrLen(s);
+    if (n > 11) n = 11;
+    for (j = 0; j < n; j++) lab[j] = s[j];
+    if (StrLen(s) > 11) { lab[9] = '.'; lab[10] = '.'; }
+    lab[n] = 0;
+    c = 7;
+    if (i == dk_sel) c = 14;
+    Rect(dk_x + 46 - n * 4 - 2, dk_y + 41, n * 8 + 4, 10, 0);
+    Text(dk_x + 46 - n * 4, dk_y + 42, lab, c);
+    k++;
+  }
+}
+
+// The file under a point of the desktop, or -1.
+I64 DkHit(I64 x, I64 y)
+{
+  I64 i, k = 0;
+  for (i = 0; i < fl_n; i++) {
+    if (!fl_desk[i]) continue;
+    DkPos(k);
+    if (x >= dk_x && x < dk_x + 92 && y >= dk_y - 4 && y < dk_y + 54) return i;
+    k++;
+  }
+  return -1;
+}
+
+// ---- what you type ----
+
+// Open a file in a window of its own: Azima for a PDF, Edit for a text.
+// The window closes when the program ends.
+U0 Open(U8 *name)
+{
+  I64 i = FlFind(name);
+  U8 *cmd = MAlloc(96);
+  if (i < 0) { "No file %s. Files; lists them.\n", name; Free(cmd); return; }
+  if (DkIsPdf(i)) StrPrint(cmd, 96, "AzRead(\"%s\"); Exit;", fl_name[i]);
+  else if (!fl_bin[i]) StrPrint(cmd, 96, "Title(\"Edit %s\"); Edit(\"%s\"); Exit;", fl_name[i], fl_name[i]);
+  else { "%s is neither a PDF nor a text: nothing in Z can open it.\n", name; Free(cmd); return; }
+  Spawn(cmd);
+  Free(cmd);
+}
+
+// Put a file's icon on the desktop, or take it away.
+U0 Desk(U8 *name)
+{
+  I64 i = FlFind(name);
+  if (i < 0) { "No file %s. Files; lists them.\n", name; return; }
+  fl_desk[i] = !fl_desk[i];
+  fl_ver[i]++;                            // Bouderbala buries it again, icon or not
+  if (fl_desk[i]) "%s is on the desktop: a double click opens it.\n", name;
+  else "%s left the desktop; it is still in Files;.\n", name;
+}
