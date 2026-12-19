@@ -31,6 +31,7 @@ void *memset(void *d, int c, u64 n);
 int memcmp(const void *a, const void *b, u64 n);
 
 #define FX 65536L
+#define INT64_MAX_ 0x7FFFFFFFFFFFFFFFL
 #define MAX_OBJ (1L << 22)
 #define MAX_OUT (256L << 20)            /* what one stream may inflate to */
 
@@ -56,6 +57,13 @@ static i64 fmul(i64 a, i64 b)
     return r > big ? big : r < -big ? -big : (i64)r;
 }
 static i64 iabs(i64 a) { return a < 0 ? -a : a; }
+static i64 clamp(i64 a, i64 m) { return a > m ? m : a < -m ? -m : a; }
+/* a + b, held at the ends instead of wrapping round */
+static i64 sadd(i64 a, i64 b)
+{
+    i64 r;
+    return __builtin_add_overflow(a, b, &r) ? (b > 0 ? INT64_MAX_ : -INT64_MAX_) : r;
+}
 
 /* ---- buffers that grow ---- */
 
@@ -1534,9 +1542,9 @@ typedef struct {
 
 static M mmul(M x, M y)
 {
-    return (M){fmul(x.a, y.a) + fmul(x.b, y.c), fmul(x.a, y.b) + fmul(x.b, y.d),
-               fmul(x.c, y.a) + fmul(x.d, y.c), fmul(x.c, y.b) + fmul(x.d, y.d),
-               fmul(x.e, y.a) + fmul(x.f, y.c) + y.e, fmul(x.e, y.b) + fmul(x.f, y.d) + y.f};
+    return (M){sadd(fmul(x.a, y.a), fmul(x.b, y.c)), sadd(fmul(x.a, y.b), fmul(x.b, y.d)),
+               sadd(fmul(x.c, y.a), fmul(x.d, y.c)), sadd(fmul(x.c, y.b), fmul(x.d, y.d)),
+               sadd(sadd(fmul(x.e, y.a), fmul(x.f, y.c)), y.e), sadd(sadd(fmul(x.e, y.b), fmul(x.f, y.d)), y.f)};
 }
 
 static const M ID = {FX, 0, 0, FX, 0, 0};
@@ -1598,6 +1606,12 @@ static void glyph(Page_ *g, const u16 *u, int n, i64 x, i64 y, i64 size, i64 ex)
 {
     if (!n || (n == 1 && (u[0] == 0 || u[0] == 32 || u[0] == 0xA0 || u[0] == 9)))
         return;
+    /* within bounds, so that the differences and products below cannot
+     * overflow, whatever the file says */
+    x = clamp(x, (i64)1 << 60);
+    y = clamp(y, (i64)1 << 60);
+    ex = clamp(ex, (i64)1 << 60);
+    size = clamp(size, (i64)1 << 40);
     if (!g->have) {
         line_new(g, 0);
         g->have = 1;
@@ -1725,12 +1739,15 @@ static void show(Page_ *g, Ts *t, const Gs *gs, const Val *s)
         i64 x = trm.e + fmul(t->rise, trm.c), y = trm.f + fmul(t->rise, trm.d);
         i64 scale = iabs(trm.d) > iabs(trm.b) ? iabs(trm.d) : iabs(trm.b);
         i64 size = fmul(t->tfs, scale);
-        i64 tx = width(f, code) * t->tfs / 1000 + t->tc;
+        /* sizes and spacings from a hostile file can be anything: kept
+         * within bounds, so that the sums below cannot overflow */
+        i64 tx = clamp(width(f, code), 1000000) * clamp(t->tfs, (i64)1 << 40) / 1000 +
+                 clamp(t->tc, (i64)1 << 60);
         if (!f->two && code == 32)
-            tx += t->tw;
+            tx += clamp(t->tw, (i64)1 << 60);
         tx = fmul(tx, t->th);
-        t->tm.e += fmul(tx, t->tm.a);
-        t->tm.f += fmul(tx, t->tm.b);
+        t->tm.e = sadd(t->tm.e, fmul(tx, t->tm.a));
+        t->tm.f = sadd(t->tm.f, fmul(tx, t->tm.b));
         M after = mmul(t->tm, gs->ctm);
         glyph(g, u, n, x, y, size, after.e);
     }
@@ -1861,8 +1878,8 @@ static void play(Page_ *g, const u8 *s, i64 n, Val res, M ctm, int depth)
                     show(g, &t, &gs, &x);
                 } else if (x.t == V_NUM) {
                     i64 tx = fmul(fmul(-x.num / 1000, t.tfs), t.th);
-                    t.tm.e += fmul(tx, t.tm.a);
-                    t.tm.f += fmul(tx, t.tm.b);
+                    t.tm.e = sadd(t.tm.e, fmul(tx, t.tm.a));
+                    t.tm.f = sadd(t.tm.f, fmul(tx, t.tm.b));
                 }
             }
         } else if (OP("Do") && nop >= 1 && op[0].t == V_NAME) {
