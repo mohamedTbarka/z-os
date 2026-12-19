@@ -101,6 +101,30 @@ Programs to look at:
   characteristic and its homology, read off the two boundary maps, and
   says whether the paper has two sides or only one.
 
+- From the *Shams al-Ma'arif* of al-Buni, as Edmond Doutte read it in
+  *Magie et religion dans l'Afrique du Nord* (Algiers, 1909; page numbers
+  are his):
+  - `Raml;` is the geomancy of the sand, khatt ar-raml. Sixteen lines of
+    points, odd or even, give four mothers; daughters, nieces, witnesses,
+    judge and reconciler follow by adding figures line by line, which is the
+    exclusive or of four bits. The judge always has an even number of points,
+    and the screen says why.
+  - `Zairja;` is a wheel of letters after the zairja of Sidi Bel Abbes, patron
+    of Marrakech: each letter of a question turns the inner wheel by its
+    abjad value and the letter under it comes out, like the rotor of a
+    cipher machine. Only the idea; Ibn Khaldun's procedure is lost to us.
+  - `Buduh;` turns and mirrors the square of 15, whose even corners spell
+    b-d-w-h, and counts every 4 x 4 square of 34: 7040, or 880 up to turns
+    and mirrors, the number Frenicle de Bessy found in 1693.
+  - `Manazil;` sets the 28 letters on the 28 mansions of the moon, the 14
+    luminous letters in gold, and places tonight's moon from the clock.
+  - `Nim("m7md", "3li");` weighs two names by the calculation of the nim
+    (abjad sum, remainder by nine, a rule of odd and even) and counts how
+    often the rule favours the attacker. `Kings;` lists the seven kings of
+    the djinn of the days; `Mlouk;` names the king of the day, who presides
+    when he is one of the mlouk (Chamharouch on Thursday, Mimoun on
+    Saturday).
+
 - `Programs;` lists every program, `About("Lila");` tells what one is and
   which keys it takes, and F1 opens that page for the program in the window
   in front.

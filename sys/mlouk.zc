@@ -778,14 +778,17 @@ U0 MkMark(I64 k)
 
 U0 Mlouk()
 {
-  I64 k;
+  I64 k, day = WeekDay();
   Program("Mlouk");
   Color(14, 0); "The court of the mlouk";
-  Color(8, 0); "   Chamharouch presiding\n\n";
+  Color(8, 0); "   %s: the king of the day is %s", kg_day[day], kg_name[day];
+  if (kg_mlk[day]) "; %s presides\n\n", kg_mlk[day];
+  else ", who has no seat here (Kings;)\n\n";
   for (k = 0; k < mk_n; k++) {
     MkMark(k);
     Color(15, 0); " %-12s", mk_name[k];
     Color(7, 0); "%-34s", mk_role[k];
+    if (kg_mlk[day] && !StrCmp(kg_mlk[day], mk_name[k])) { Color(14, 0); "king of the day  "; }
     if (mk_gone[k] == 2) { Color(12, 0); "banished"; }
     else if (mk_gone[k]) { Color(8, 0); "released"; }
     else if (MkAlive(k)) { Color(10, 0); "present"; }
@@ -799,7 +802,7 @@ U0 Mlouk()
   Color(8, 0);
   "\nDiwan; what they said.  Release(\"Mira\"); Summon(\"Mira\");\n";
   "Night(60); Knife(1); Quiet(1); Carry(0); Sing(\"D4 F4 G4\");\n";
-  "At(\"23:00\", \"Lila;\"); In(60, \"Sky;\"); Jobs;   About(\"Mlouk\");\n";
+  "At(\"23:00\", \"Lila;\"); In(60, \"Sky;\"); Jobs;   Kings;   About(\"Mlouk\");\n";
   Color(7, 0);
 }
 

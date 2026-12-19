@@ -22,6 +22,15 @@ U0 Programs()
   "  Jadwal;    the table of a word, woven of knotted cord\n";
   "  Hjab;      the paper of a word, folded into a surface\n";
   Color(15, 0);
+  "  The sun of knowledge, as Doutte read it (1909)\n";
+  Color(7, 0);
+  "  Raml;      the sand of the geomancers: binary arithmetic\n";
+  "  Zairja;    a wheel of letters, after Sidi Bel Abbes\n";
+  "  Buduh;     the square of nine, and the 880 of sixteen\n";
+  "  Manazil;   the 28 letters on the mansions of the moon\n";
+  "  Kings;     the seven kings of the djinn, one a day\n";
+  "  Nim(\"m7md\", \"3li\");  two names weighed by the nim\n";
+  Color(15, 0);
   "  Places\n";
   Color(7, 0);
   "  Riad;      walk in a riad of Fes\n";
@@ -108,6 +117,64 @@ U0 About(U8 *name)
     "  Left, Right  the order of the square, 3 to 9\n";
     "  Up, Down     eastern or western digits\n";
     "  Esc          leave\n";
+  } else if (!StrCmp(name, "Raml")) {
+    AbHead(name, "the sand of the geomancers");
+    "Khatt ar-raml, writing on the sand, very popular in the\n";
+    "Maghrib (Doutte, 1909, p. 377-379). Sixteen lines of points\n";
+    "thrown without counting; each line odd or even gives one\n";
+    "point or two. Four lines make a figure: four bits, sixteen\n";
+    "figures. The four mothers come from the sand, the daughters\n";
+    "are the mothers read across, and every other figure is the\n";
+    "sum of two above it, line by line: odd + odd = even. That\n";
+    "sum is the exclusive or. Theorem on screen: the judge always\n";
+    "has an even number of points, since each line of the sand\n";
+    "is counted twice. Names in Latin, as in Agrippa, whose form\n";
+    "Doutte found almost the same as az-Zenati's.\n\n";
+    "  Space        cast again\n";
+    "  Left, Right  read another figure\n";
+    "  Esc          leave\n";
+  } else if (!StrCmp(name, "Zairja")) {
+    AbHead(name, "a wheel of letters");
+    "Ibn Khaldun saw the zairja of Sidi Bel Abbes as-Sabti, the\n";
+    "patron of Marrakech: a round table like the sky, a question\n";
+    "written in, an answer read out in letters (Doutte, p. 381).\n";
+    "Even his translator gave up explaining it. This wheel is not\n";
+    "that procedure, only its idea: each letter of the question\n";
+    "turns the inner wheel by its number, and the letter under it\n";
+    "comes out. It is the rotor of the cipher machines.\n\n";
+    "  Type a question as in Moroccan chat: salam, m7md, 3li.\n";
+    "  Backspace erase   Enter turn again   Esc leave\n";
+  } else if (!StrCmp(name, "Buduh")) {
+    AbHead(name, "the square of nine, and the squares of sixteen");
+    "The square of 15 that Doutte gives (p. 192): its even\n";
+    "corners 2 4 6 8 are the letters b d w h, buduh, the word of\n";
+    "countless amulets. It is the only one: the centre must be 5.\n";
+    "Beside it Z counts every square of 16 cells whose lines add\n";
+    "up to 34, as Frenicle de Bessy did by hand in 1693: 7040,\n";
+    "or 880 once turns and mirrors are set apart. Eight cells\n";
+    "are tried; the other eight follow.\n\n";
+    "  Space  count again    Esc  leave\n";
+  } else if (!StrCmp(name, "Manazil")) {
+    AbHead(name, "the 28 mansions of the moon");
+    "The moon crosses the sky in 27 days and a third, a mansion\n";
+    "a night. The letter books set the 28 letters on the 28\n";
+    "mansions (Doutte, p. 173); the 14 luminous letters, which\n";
+    "open the suras whose sense is hidden, are half of them, as\n";
+    "al-Buni noted (p. 174). Here the letters go in the abjad\n";
+    "order on equal parts from the spring equinox, and the moon\n";
+    "is placed from the clock, with its three largest terms.\n\n";
+    "  Left, Right  another mansion   Space  tonight   Esc\n";
+  } else if (!StrCmp(name, "Nim") || !StrCmp(name, "Kings")) {
+    AbHead(name, "two commands that print");
+    "Nim(\"m7md\", \"3li\"); the calculation of the nim, given by\n";
+    "Ibn Khaldun for two kings at war (Doutte, p. 381): the sum\n";
+    "of the letters of each name, the remainder by nine, and a\n";
+    "rule of odd and even. Z also counts how often it favours\n";
+    "the attacker: 40 of the 81 pairs.\n\n";
+    "Kings; the seven kings of the djinn, one for each day and\n";
+    "planet (Doutte, p. 160-161). Today's king is shown in\n";
+    "Mlouk;, and presides when he sits in the court: Shamhurish\n";
+    "is Chamharouch, on Thursday; Maymun is Mimoun, on Saturday.\n";
   } else if (!StrCmp(name, "Jadwal")) {
     AbHead(name, "the table of a word, woven");
     "A jadwal is a grid with a number in every cell. Here the\n";

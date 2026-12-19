@@ -1,0 +1,805 @@
+// Shams: after the Shams al-Ma'arif, the "sun of knowledge" of al-Buni, as
+// Edmond Doutte read it in Magie et religion dans l'Afrique du Nord (Algiers,
+// 1909). Page numbers are Doutte's.
+//
+//   Raml;       the sand of the geomancers, which is binary arithmetic
+//   Zairja;     a wheel of letters, after the zairja of Sidi Bel Abbes
+//   Buduh;      the square of nine and the 880 squares of sixteen
+//   Manazil;    the 28 letters on the 28 mansions of the moon
+//   Nim(a, b);  two names weighed by the calculation of the nim
+//   Kings;      the seven kings of the djinn, one for each day
+//
+// What the books did with them is magic; what is left here is the
+// arithmetic, the astronomy and the history.
+
+// ---- the 28 letters, in the abjad order ----
+I64 ab_val[28], ab_name[28], ab_short[28], ab_lum[28];
+U0 AbL(I64 i, I64 v, U8 *name, U8 *short, I64 lum)
+{
+  ab_val[i] = v; ab_name[i] = name; ab_short[i] = short; ab_lum[i] = lum;
+}
+AbL(0, 1, "alif", "a", 1);      AbL(1, 2, "ba", "b", 0);       AbL(2, 3, "jim", "j", 0);
+AbL(3, 4, "dal", "d", 0);       AbL(4, 5, "ha", "h", 1);       AbL(5, 6, "waw", "w", 0);
+AbL(6, 7, "zay", "z", 0);       AbL(7, 8, "Ha", "7", 1);       AbL(8, 9, "Ta", "T", 1);
+AbL(9, 10, "ya", "y", 1);       AbL(10, 20, "kaf", "k", 1);    AbL(11, 30, "lam", "l", 1);
+AbL(12, 40, "mim", "m", 1);     AbL(13, 50, "nun", "n", 1);    AbL(14, 60, "sin", "s", 1);
+AbL(15, 70, "ayn", "3", 1);     AbL(16, 80, "fa", "f", 0);     AbL(17, 90, "Sad", "S", 1);
+AbL(18, 100, "qaf", "q", 1);    AbL(19, 200, "ra", "r", 1);    AbL(20, 300, "shin", "sh", 0);
+AbL(21, 400, "ta", "t", 0);     AbL(22, 500, "tha", "th", 0);  AbL(23, 600, "kha", "kh", 0);
+AbL(24, 700, "dhal", "dh", 0);  AbL(25, 800, "Dad", "D", 0);   AbL(26, 900, "Za", "Z", 0);
+AbL(27, 1000, "ghayn", "gh", 0);
+
+I64 AbIndex(I64 v)
+{
+  I64 i;
+  for (i = 0; i < 28; i++) if (ab_val[i] == v) return i;
+  return -1;
+}
+
+// The letters of a word, as indexes into the table; their number comes back.
+I64 AbWord(U8 *w, I64 *out, I64 max)
+{
+  I64 i = 0, n = 0, r, d;
+  while (w[i]) {
+    d = w[i + 1];
+    r = AbjadAt(w[i], d);
+    if (r & 1) i++;
+    if (r / 2 && n < max) { out[n] = AbIndex(r / 2); n++; }
+    i++;
+  }
+  return n;
+}
+
+// The day of the week from the clock, 0 for Sunday.
+I64 WeekDay()
+{
+  I64 y = 2000 + SkyClock(9), m = SkyClock(8), d = SkyClock(7), jd;
+  jd = 367 * y - 7 * (y + (m + 9) / 12) / 4 + 275 * m / 9 + d + 1721014;
+  return (jd + 1) % 7;
+}
+
+I64 ShText(I64 x, I64 y, U8 *s, I64 colour)
+{
+  Text(x, y, s, colour);
+  return x + StrLen(s) * 8;
+}
+
+U0 ShMid(I64 x, I64 y, U8 *s, I64 colour) { Text(x - StrLen(s) * 4, y, s, colour); }
+
+U0 ShBox(I64 x, I64 y, I64 w, I64 h, I64 colour)
+{
+  Line(x, y, x + w, y, colour);
+  Line(x, y + h, x + w, y + h, colour);
+  Line(x, y, x, y + h, colour);
+  Line(x + w, y, x + w, y + h, colour);
+}
+
+// ---- the seven kings (Doutte, p. 160-161) ----
+I64 kg_name[7], kg_gloss[7], kg_planet[7], kg_mlk[7], kg_day[7];
+U0 KgL(I64 i, U8 *day, U8 *name, U8 *gloss, U8 *planet, U8 *mlk)
+{
+  kg_day[i] = day; kg_name[i] = name; kg_gloss[i] = gloss; kg_planet[i] = planet; kg_mlk[i] = mlk;
+}
+KgL(0, "Sunday", "al-Mudhhib", "the gilder", "the Sun (ash-Shams)", 0);
+KgL(1, "Monday", "Murra", "", "the Moon (al-Qamar)", 0);
+KgL(2, "Tuesday", "al-Ahmar", "the red", "Mars (al-Mirrikh)", 0);
+KgL(3, "Wednesday", "Burqan", "the lightning", "Mercury (Utarid)", 0);
+KgL(4, "Thursday", "Shamhurish", "", "Jupiter (al-Mushtari)", "Chamharouch");
+KgL(5, "Friday", "al-Abyad", "the white", "Venus (az-Zuhra)", 0);
+KgL(6, "Saturday", "Maymun", "", "Saturn (Zuhal)", "Mimoun");
+
+U0 Kings()
+{
+  I64 i, today = WeekDay();
+  Color(14, 0); "The seven kings of the djinn\n";
+  Color(8, 0);
+  "One for each day and each planet, after a talisman and al-Buni\n";
+  "(Doutte, Magie et religion, 1909, p. 160-161).\n\n";
+  for (i = 0; i < 7; i++) {
+    if (i == today) Color(14, 0); else Color(7, 0);
+    "  %-10s %-12s", kg_day[i], kg_name[i];
+    Color(8, 0); "%-15s", kg_gloss[i];
+    if (i == today) Color(14, 0); else Color(7, 0);
+    "%-22s", kg_planet[i];
+    if (kg_mlk[i]) { Color(10, 0); "in the court: %s", kg_mlk[i]; }
+    if (i == today) { Color(14, 0); "  < today"; }
+    "\n";
+  }
+  Color(8, 0);
+  "\nDoutte notes that Shamhurish and Maymun are the best known in North\n";
+  "Africa; both sit among the mlouk of Z. Mlouk; shows the court.\n";
+  Color(7, 0);
+}
+
+// ---- Raml: the geomancy of the sand (Doutte, p. 377-379) ----
+// A figure is four lines of one point or two: four bits, a 1 for one point.
+// Adding two figures line by line, where odd makes one point and even two,
+// is the exclusive or.
+I64 rm_fig[16], rm_dots[16], rm_t0 = 0, rm_sel = 14, rm_buf = 0;
+I64 rm_name[16], rm_gloss[16], rm_short[16], rm_pos[16], rm_how[16];
+rm_buf = MAlloc(160);
+U0 RmName(U8 *p, U8 *name, U8 *gloss)
+{
+  I64 r, f = 0;
+  for (r = 0; r < 4; r++) if (p[r] == '1') f = f | 1 << r;
+  rm_name[f] = name;
+  rm_gloss[f] = gloss;
+  rm_short[f] = name;
+}
+RmName("1111", "Via", "the way");                RmName("2222", "Populus", "the people");
+RmName("2112", "Conjunctio", "the meeting");     RmName("1221", "Carcer", "the prison");
+RmName("2211", "Fortuna Major", "great fortune"); RmName("1122", "Fortuna Minor", "small fortune");
+RmName("2121", "Acquisitio", "gain");            RmName("1212", "Amissio", "loss");
+RmName("1222", "Laetitia", "joy");               RmName("2221", "Tristitia", "sorrow");
+RmName("1211", "Puella", "the girl");            RmName("1121", "Puer", "the boy");
+RmName("2212", "Albus", "white");                RmName("2122", "Rubeus", "red");
+RmName("2111", "Caput Draconis", "the head");    RmName("1112", "Cauda Draconis", "the tail");
+rm_short[3] = "Fortuna-"; rm_short[12] = "Fortuna+"; rm_short[10] = "Acquisit";
+rm_short[6] = "Conjunct"; rm_short[8] = "Tristit."; rm_short[14] = "Caput"; rm_short[7] = "Cauda";
+rm_pos[0] = "Mother 1"; rm_pos[1] = "Mother 2"; rm_pos[2] = "Mother 3"; rm_pos[3] = "Mother 4";
+rm_pos[4] = "Daughter 1"; rm_pos[5] = "Daughter 2"; rm_pos[6] = "Daughter 3"; rm_pos[7] = "Daughter 4";
+rm_pos[8] = "Niece 1"; rm_pos[9] = "Niece 2"; rm_pos[10] = "Niece 3"; rm_pos[11] = "Niece 4";
+rm_pos[12] = "Right witness"; rm_pos[13] = "Left witness"; rm_pos[14] = "Judge"; rm_pos[15] = "Reconciler";
+rm_how[0] = "lines 1 to 4 of the sand, odd or even";
+rm_how[1] = "lines 5 to 8 of the sand, odd or even";
+rm_how[2] = "lines 9 to 12 of the sand, odd or even";
+rm_how[3] = "lines 13 to 16 of the sand, odd or even";
+rm_how[4] = "the first line of each mother: the mothers turned on their side";
+rm_how[5] = "the second line of each mother";
+rm_how[6] = "the third line of each mother";
+rm_how[7] = "the fourth line of each mother";
+rm_how[8] = "Mother 1 + Mother 2";  rm_how[9] = "Mother 3 + Mother 4";
+rm_how[10] = "Daughter 1 + Daughter 2"; rm_how[11] = "Daughter 3 + Daughter 4";
+rm_how[12] = "Niece 1 + Niece 2"; rm_how[13] = "Niece 3 + Niece 4";
+rm_how[14] = "right witness + left witness";
+rm_how[15] = "Judge + Mother 1";
+
+I64 RmPoints(I64 f)
+{
+  I64 r, n = 0;
+  for (r = 0; r < 4; r++) n += 2 - (f >> r & 1);
+  return n;
+}
+
+U0 RmCast()
+{
+  I64 i, r, f, v;
+  for (i = 0; i < 16; i++) {
+    v = (Rand + Jitter) % 13;
+    if (v < 0) v = -v;
+    rm_dots[i] = 4 + v;
+  }
+  for (i = 0; i < 4; i++) {
+    f = 0;
+    for (r = 0; r < 4; r++) if (rm_dots[i * 4 + r] & 1) f = f | 1 << r;
+    rm_fig[i] = f;
+  }
+  for (i = 0; i < 4; i++) {
+    f = 0;
+    for (r = 0; r < 4; r++) if (rm_fig[r] >> i & 1) f = f | 1 << r;
+    rm_fig[4 + i] = f;
+  }
+  for (i = 0; i < 4; i++) rm_fig[8 + i] = rm_fig[2 * i] ^ rm_fig[2 * i + 1];
+  rm_fig[12] = rm_fig[8] ^ rm_fig[9];
+  rm_fig[13] = rm_fig[10] ^ rm_fig[11];
+  rm_fig[14] = rm_fig[12] ^ rm_fig[13];
+  rm_fig[15] = rm_fig[14] ^ rm_fig[0];
+  rm_t0 = Ticks;
+}
+
+U0 RmFigure(I64 x, I64 y, I64 s, I64 f, I64 colour)
+{
+  I64 r, yy;
+  for (r = 0; r < 4; r++) {
+    yy = y + r * s * 2;
+    if (f >> r & 1) Rect(x - s / 2, yy, s, s, colour);
+    else {
+      Rect(x - s * 3 / 2, yy, s, s, colour);
+      Rect(x + s / 2, yy, s, s, colour);
+    }
+  }
+}
+
+// Where figure k sits in the shield: its centre and top.
+I64 rm_x[16], rm_y[16];
+
+U0 RmDraw(I64 w, I64 h)
+{
+  I64 i, j, x, y, k, s, cw, x0, sw, rh, gold = RGB(5, 4, 1), sand = RGB(4, 3, 1), cream = RGB(5, 5, 4);
+  I64 dim = RGB(2, 2, 3), ink = RGB(0, 0, 1), line = RGB(2, 1, 1), t = Ticks - rm_t0, shown, fh, c;
+  Rect(0, 0, w, h, ink);
+  // The sand: sixteen lines of points thrown without counting.
+  sw = 176;
+  rh = (h - 130) / 16;
+  if (rh > 22) rh = 22;
+  Text(12, 10, "The sand", gold);
+  shown = t / 80;
+  for (i = 0; i < 16; i++) {
+    y = 34 + i * rh + i / 4 * 6;
+    if (i % 4 == 0) Text(12, y, rm_pos[i / 4], dim);
+    if (i >= shown) continue;
+    for (j = 0; j < rm_dots[i]; j++) Rect(84 + j * 5, y + 2, 3, 3, sand);
+    if (rm_dots[i] & 1) Rect(sw, y + 2, 4, 4, cream);
+    else { Rect(sw - 4, y + 2, 4, 4, cream); Rect(sw + 4, y + 2, 4, 4, cream); }
+  }
+  // The shield: mothers and daughters, right to left, then down to the judge.
+  x0 = sw + 24;
+  cw = (w - x0 - 12) / 8;
+  fh = (h - 30 - 74) / 4 - 10;          // four rows, and room for the words below
+  s = (fh - 24) / 7;
+  if (s > cw / 9) s = cw / 9;
+  if (s < 2) s = 2;
+  if (s > 9) s = 9;
+  for (k = 0; k < 8; k++) { rm_x[k] = x0 + (15 - 2 * k) * cw / 2; rm_y[k] = 18; }
+  for (k = 0; k < 4; k++) { rm_x[8 + k] = x0 + (7 - 2 * k) * cw; rm_y[8 + k] = 18 + fh + 10; }
+  rm_x[12] = x0 + cw * 6; rm_y[12] = 18 + 2 * (fh + 10);
+  rm_x[13] = x0 + cw * 2; rm_y[13] = rm_y[12];
+  rm_x[14] = x0 + cw * 4; rm_y[14] = 18 + 3 * (fh + 10);
+  rm_x[15] = x0 + cw * 6 + cw / 2; rm_y[15] = rm_y[14];
+  for (k = 0; k < 16; k++) {
+    j = cw;
+    if (k >= 8) j = cw * 2;
+    if (k >= 12) j = cw * 4;
+    if (k == 15) j = cw * 2;
+    c = line;
+    if (k == rm_sel) c = gold;
+    x = rm_x[k] - j / 2 + 3;
+    if (k == 14) x = rm_x[k] - cw;
+    if (k == 14) j = cw * 2;
+    ShBox(x, rm_y[k] - 8, j - 6, fh, c);
+    if (t < 1500 + k * 80) continue;
+    c = cream;
+    if (k == 14) c = gold;
+    if (k == 15) c = dim;
+    RmFigure(rm_x[k], rm_y[k], s, rm_fig[k], c);
+    if (k < 8) ShMid(rm_x[k], rm_y[k] + 7 * s + 4, rm_short[rm_fig[k]], c);
+    else ShMid(rm_x[k], rm_y[k] + 7 * s + 4, rm_name[rm_fig[k]], c);
+  }
+  // What the chosen one is, and how it was made.
+  y = rm_y[14] + fh + 6;
+  if (y > h - 62) y = h - 62;
+  k = rm_fig[rm_sel];
+  StrPrint(rm_buf, 160, "%s: %s, %s.", rm_pos[rm_sel], rm_name[k], rm_gloss[k]);
+  x = ShText(12, y, rm_buf, cream);
+  StrPrint(rm_buf, 160, "  %d points. It is %s.", RmPoints(k), rm_how[rm_sel], 0);
+  ShText(x, y, rm_buf, dim);
+  y += 14;
+  if (rm_sel == 14)
+    ShText(12, y, "Always an even number of points: each grain line counts twice, in a mother and a daughter.", RGB(3, 5, 3));
+  else
+    ShText(12, y, "One point is 1, two are 0: a figure is four bits, and adding figures is the exclusive or.", dim);
+  y += 14;
+  ShText(12, y, "Khatt ar-raml, writing on the sand: Doutte saw it done in Marrakech (1909, p. 378).", dim);
+  Text(12, h - 12, "Space: cast again   Left, Right: another figure   Esc", dim);
+}
+
+U0 Raml()
+{
+  I64 k;
+  Program("Raml");
+  Cls;
+  rm_sel = 14;
+  RmCast;
+  DrawIt(&RmDraw);
+  while (1) {
+    k = GetChar;
+    if (k == 27) break;
+    if (k == ' ' || k == 10) RmCast;
+    if (k == 130) rm_sel = (rm_sel + 1) % 16;
+    if (k == 131) rm_sel = (rm_sel + 15) % 16;
+  }
+  DrawIt(0);
+}
+
+// ---- Nim: the calculation of the nim (Doutte, p. 381, after Ibn Khaldun) ----
+I64 nm_l[40];
+
+I64 NmShow(U8 *w)
+{
+  I64 n = AbWord(w, nm_l, 40), i, sum = 0;
+  Color(15, 0); "  %-12s", w;
+  Color(8, 0);
+  for (i = 0; i < n; i++) {
+    if (i) "+ ";
+    "%s %d ", ab_short[nm_l[i]], ab_val[nm_l[i]];
+    sum += ab_val[nm_l[i]];
+  }
+  Color(7, 0); "= %d", sum;
+  Color(14, 0); "   remainder by nine: %d\n", sum % 9;
+  Color(7, 0);
+  return sum % 9;
+}
+
+// 1 when the attacker, of remainder a, wins against the attacked, of remainder b.
+I64 NmWins(I64 a, I64 b)
+{
+  if (a == b) return a & 1;
+  if ((a & 1) == (b & 1)) return a < b;
+  return a > b;
+}
+
+U0 Nim(U8 *a, U8 *b)
+{
+  I64 ra, rb, i, j, n = 0;
+  Color(14, 0); "The calculation of the nim\n";
+  Color(8, 0); "Sum the letters of each name, keep the remainder by nine.\n\n";
+  ra = NmShow(a);
+  rb = NmShow(b);
+  Color(8, 0); "\n  ";
+  if (ra == rb && ra % 2 == 0) "Equal and even: the one attacked wins.";
+  else if (ra == rb) "Equal and odd: the attacker wins.";
+  else if (ra % 2 == rb % 2) "Both even or both odd: the smaller remainder wins.";
+  else "One even, one odd: the larger remainder wins.";
+  Color(15, 0);
+  if (NmWins(ra, rb)) "  %s.\n", a; else "  %s.\n", b;
+  for (i = 0; i < 9; i++) for (j = 0; j < 9; j++) n += NmWins(i, j);
+  Color(8, 0);
+  "\nOver the 81 pairs of remainders the attacker (the first) wins %d and\n", n;
+  "the attacked %d: the rule only looks like a reason. Ibn Khaldun gives\n", 81 - n;
+  "it for two kings at war; Doutte, p. 381.\n";
+  Color(7, 0);
+}
+
+// ---- Buduh: the square of nine, and the squares of sixteen ----
+// The square of 15 is Doutte's (p. 192); its even corners 2, 4, 6, 8 are the
+// letters b, d, w, h: buduh. The squares of 34 are counted as Frenicle de
+// Bessy counted them by hand in 1693: 880.
+I64 bu_base[9], bu_buf = 0;
+bu_base[0] = 4; bu_base[1] = 9; bu_base[2] = 2;
+bu_base[3] = 3; bu_base[4] = 5; bu_base[5] = 7;
+bu_base[6] = 8; bu_base[7] = 1; bu_base[8] = 6;
+bu_buf = MAlloc(160);
+I64 bf_m[16], bf_used[17], bf_cand[8], bf_placed[8], bf_nf[8], bf_fc[32], bf_free[8];
+I64 bf_d = 0, bf_all = 0, bf_norm = 0, bf_done = 0, bf_last[16], bf_t0 = 0, bf_t1 = 0;
+bf_free[0] = 0; bf_free[1] = 1; bf_free[2] = 2; bf_free[3] = 4;
+bf_free[4] = 8; bf_free[5] = 6; bf_free[6] = 5; bf_free[7] = 10;
+
+I64 BuAt(I64 k, I64 i, I64 j)
+{
+  I64 r = i, c = j, t, n;
+  if (k >= 4) c = 2 - c;
+  for (n = 0; n < k % 4; n++) { t = r; r = 2 - c; c = t; }
+  return bu_base[r * 3 + c];
+}
+
+U0 BfReset()
+{
+  I64 i;
+  for (i = 0; i < 17; i++) bf_used[i] = 0;
+  for (i = 0; i < 16; i++) { bf_m[i] = 0; bf_last[i] = 0; }
+  for (i = 0; i < 8; i++) { bf_cand[i] = 0; bf_placed[i] = 0; bf_nf[i] = 0; }
+  bf_d = 0; bf_all = 0; bf_norm = 0; bf_done = 0; bf_t0 = Ticks; bf_t1 = 0;
+}
+
+I64 BfPut(I64 d, I64 cell, I64 v)
+{
+  if (v < 1 || v > 16 || bf_used[v]) return 0;
+  bf_m[cell] = v;
+  bf_used[v] = 1;
+  bf_fc[d * 4 + bf_nf[d]] = cell;
+  bf_nf[d]++;
+  return 1;
+}
+
+U0 BfUnplace(I64 d)
+{
+  I64 k;
+  if (!bf_placed[d]) return;
+  bf_used[bf_m[bf_free[d]]] = 0;
+  bf_m[bf_free[d]] = 0;
+  bf_placed[d] = 0;
+  for (k = 0; k < bf_nf[d]; k++) { bf_used[bf_m[bf_fc[d * 4 + k]]] = 0; bf_m[bf_fc[d * 4 + k]] = 0; }
+  bf_nf[d] = 0;
+}
+
+// The cells that follow from the free ones, once free cell d is placed.
+I64 BfForce(I64 d)
+{
+  I64 *m = bf_m;
+  if (d == 2) return BfPut(d, 3, 34 - m[0] - m[1] - m[2]);
+  if (d == 4) return BfPut(d, 12, 34 - m[0] - m[4] - m[8]);
+  if (d == 5) return BfPut(d, 9, 34 - m[3] - m[6] - m[12]);
+  if (d == 6) return BfPut(d, 7, 34 - m[4] - m[5] - m[6]);
+  if (d == 7) {
+    if (!BfPut(d, 15, 34 - m[0] - m[5] - m[10])) return 0;
+    if (!BfPut(d, 11, 34 - m[8] - m[9] - m[10])) return 0;
+    if (!BfPut(d, 13, 34 - m[1] - m[5] - m[9])) return 0;
+    if (!BfPut(d, 14, 34 - m[2] - m[6] - m[10])) return 0;
+    return m[3] + m[7] + m[11] + m[15] == 34 && m[12] + m[13] + m[14] + m[15] == 34;
+  }
+  return 1;
+}
+
+U0 BfStep(I64 budget)
+{
+  I64 d, v, i;
+  while (budget > 0 && !bf_done) {
+    budget--;
+    if (bf_d == 8) {
+      bf_all++;
+      if (bf_m[0] < bf_m[3] && bf_m[0] < bf_m[12] && bf_m[0] < bf_m[15] && bf_m[1] < bf_m[4]) {
+        bf_norm++;
+        for (i = 0; i < 16; i++) bf_last[i] = bf_m[i];
+      }
+      bf_d = 7;
+      continue;
+    }
+    d = bf_d;
+    BfUnplace(d);
+    v = bf_cand[d] + 1;
+    if (v > 16) {
+      bf_cand[d] = 0;
+      if (d == 0) { bf_done = 1; bf_t1 = Ticks; }
+      else bf_d = d - 1;
+      continue;
+    }
+    bf_cand[d] = v;
+    if (bf_used[v]) continue;
+    bf_m[bf_free[d]] = v;
+    bf_used[v] = 1;
+    bf_placed[d] = 1;
+    if (BfForce(d)) bf_d = d + 1;
+  }
+}
+
+U0 BuDraw(I64 w, I64 h)
+{
+  I64 i, j, k, x, y, c, v, cs, gold = RGB(5, 4, 1), cream = RGB(5, 5, 4), dim = RGB(2, 2, 3), ink = RGB(0, 0, 1);
+  I64 green = RGB(3, 5, 3), x1, secs;
+  Rect(0, 0, w, h, ink);
+  // The square of nine, turned and mirrored in turn.
+  k = Ticks / 1800 % 8;
+  cs = 56;
+  x = 40;
+  y = 60;
+  Text(x, 20, "Buduh: the square of 15", gold);
+  for (i = 0; i < 3; i++)
+    for (j = 0; j < 3; j++) {
+      v = BuAt(k, i, j);
+      c = cream;
+      if (v % 2 == 0) c = gold;
+      ShBox(x + j * cs, y + i * cs, cs - 4, cs - 4, RGB(2, 1, 1));
+      StrPrint(bu_buf, 160, "%d", v);
+      ShMid(x + j * cs + cs / 2 - 2, y + i * cs + cs / 2 - 10, bu_buf, c);
+      if (v == 2) ShMid(x + j * cs + cs / 2 - 2, y + i * cs + cs / 2 + 4, "b", gold);
+      if (v == 4) ShMid(x + j * cs + cs / 2 - 2, y + i * cs + cs / 2 + 4, "d", gold);
+      if (v == 6) ShMid(x + j * cs + cs / 2 - 2, y + i * cs + cs / 2 + 4, "w", gold);
+      if (v == 8) ShMid(x + j * cs + cs / 2 - 2, y + i * cs + cs / 2 + 4, "h", gold);
+    }
+  y += 3 * cs + 12;
+  if (k >= 4) StrPrint(bu_buf, 160, "mirrored, turned %d times", k % 4, 0, 0);
+  else StrPrint(bu_buf, 160, "turned %d times", k, 0, 0);
+  Text(x, y, bu_buf, dim);
+  y += 20;
+  Text(x, y, "The even numbers sit in the corners:", dim); y += 12;
+  Text(x, y, "2 4 6 8 are b d w h, buduh, the", dim); y += 12;
+  Text(x, y, "word of a thousand amulets (p. 192).", dim); y += 20;
+  Text(x, y, "There is no other square of nine:", cream); y += 12;
+  Text(x, y, "the four lines through the centre", dim); y += 12;
+  Text(x, y, "hold every number once and the", dim); y += 12;
+  Text(x, y, "centre four times: 4 x 15 = 45 + 3c,", dim); y += 12;
+  Text(x, y, "so c = 5, and the rest follows.", dim); y += 12;
+  Text(x, y, "These 8 turns are all there is.", green);
+
+  // The squares of sixteen, counted.
+  x1 = 340;
+  Text(x1, 20, "The squares of 34, counted one by one", gold);
+  cs = 40;
+  y = 60;
+  for (i = 0; i < 16; i++) {
+    v = bf_m[i];
+    if (bf_done) v = bf_last[i];
+    ShBox(x1 + i % 4 * cs, y + i / 4 * cs, cs - 4, cs - 4, RGB(2, 1, 1));
+    if (!v) continue;
+    StrPrint(bu_buf, 160, "%d", v);
+    c = cream;
+    if (!bf_done && !bf_placed[0]) c = dim;
+    ShMid(x1 + i % 4 * cs + cs / 2 - 2, y + i / 4 * cs + cs / 2 - 6, bu_buf, c);
+  }
+  x = x1 + 4 * cs + 20;
+  secs = (Ticks - bf_t0) / 1000;
+  if (bf_done) secs = (bf_t1 - bf_t0) / 1000;
+  StrPrint(bu_buf, 160, "found %d squares", bf_all, 0, 0);
+  Text(x, y, bu_buf, cream);
+  StrPrint(bu_buf, 160, "%d without turns, mirrors", bf_norm, 0, 0);
+  Text(x, y + 14, bu_buf, gold);
+  StrPrint(bu_buf, 160, "in %d seconds", secs, 0, 0);
+  Text(x, y + 28, bu_buf, dim);
+  if (bf_done) {
+    if (bf_norm == 880 && bf_all == 7040) Text(x, y + 48, "880, as Frenicle", green);
+    else Text(x, y + 48, "not 880: wrong!", RGB(5, 1, 1));
+    Text(x, y + 62, "found by hand", green);
+    Text(x, y + 76, "in 1693.", green);
+  } else {
+    Text(x, y + 48, "Eight cells", dim);
+    Text(x, y + 62, "decide the", dim);
+    Text(x, y + 76, "other eight.", dim);
+  }
+  y = 60 + 4 * cs + 16;
+  Text(x1, y, "Every row, column and diagonal adds", dim); y += 12;
+  Text(x1, y, "up to 34. Doutte (p. 191) gives one;", dim); y += 12;
+  Text(x1, y, "it was drawn for Jupiter from Baghdad", dim); y += 12;
+  Text(x1, y, "to Fes, and Durer engraved one in", dim); y += 12;
+  Text(x1, y, "1514. Counting them all took until", dim); y += 12;
+  Text(x1, y, "Frenicle de Bessy, in 1693.", dim); y += 20;
+  if (bf_done) Text(x1, y, "Shown: the last one, in his order.", dim);
+  else Text(x1, y, "Z tries every number in every cell.", dim);
+  Text(12, h - 12, "Space: count again   Esc", dim);
+}
+
+U0 Buduh()
+{
+  I64 k, t;
+  Program("Buduh");
+  Cls;
+  BfReset;
+  DrawIt(&BuDraw);
+  while (1) {
+    t = Ticks;
+    while (!bf_done && Ticks - t < 25) BfStep(2000);
+    k = KeyHit;
+    if (k == 27 || k == 'q') break;
+    if (k == ' ') BfReset;
+    Sleep(10);
+  }
+  DrawIt(0);
+}
+
+// ---- Zairja: a wheel of letters ----
+// Ibn Khaldun saw the zairja of Sidi Bel Abbes as-Sabti, the patron of
+// Marrakech: a round table like the sky, a question written in, an answer
+// read out in letters (Doutte, p. 381-382). Even his translator gave up
+// explaining it. This wheel is not that procedure: it is the idea in it,
+// which is also the rotor of the cipher machines of the twentieth century.
+I64 zj_in[40], zj_len = 0, zj_l[40], zj_n = 0, zj_out[40], zj_rot[40], zj_t0 = 0, zj_buf = 0;
+I64 zj_shown = 0, zj_q = 0;             // rotation shown, in hundredths of a step; the question as text
+zj_buf = MAlloc(160);
+zj_q = MAlloc(48);
+
+U0 ZjRun()
+{
+  I64 i, r = 0, d, rr;
+  zj_in[zj_len] = 0;
+  zj_n = 0;
+  i = 0;
+  while (i < zj_len) {
+    d = 0;
+    if (i + 1 < zj_len) d = zj_in[i + 1];
+    rr = AbjadAt(zj_in[i], d);
+    if (rr & 1) i++;
+    if (rr / 2 && zj_n < 40) {
+      zj_l[zj_n] = AbIndex(rr / 2);
+      r = (r + rr / 2) % 28;
+      zj_rot[zj_n] = r;
+      // The inner wheel holds the letters in the order 5i mod 28.
+      zj_out[zj_n] = (zj_l[zj_n] - r + 28) % 28 * 5 % 28;
+      zj_n++;
+    }
+    i++;
+  }
+  zj_t0 = Ticks;
+}
+
+U0 ZjDraw(I64 w, I64 h)
+{
+  I64 i, p, a, x, y, cx, cy, R, r2, step, target, gold = RGB(5, 4, 1), cream = RGB(5, 5, 4), dim = RGB(2, 2, 3);
+  I64 ink = RGB(0, 0, 1), c, xx;
+  U8 *q;
+  Rect(0, 0, w, h, ink);
+  R = (h - 80) / 2;
+  if (R > (w - 360) / 2) R = (w - 360) / 2;
+  cx = 30 + R;
+  cy = 30 + R;
+  r2 = R * 70 / 100;
+  step = (Ticks - zj_t0) / 700;
+  if (step > zj_n) step = zj_n;
+  target = 0;
+  if (step > 0) target = zj_rot[step - 1] * 100;
+  if (zj_n && step == 0) target = 0;
+  // The inner wheel turns forward, the short way round a lap of 2800.
+  a = (target - zj_shown + 2800 * 3) % 2800;
+  zj_shown = (zj_shown + a / 6 + (a > 0)) % 2800;
+  Circle(cx, cy, R + 14, RGB(2, 1, 1));       // discs, from the outside in: two rings
+  Circle(cx, cy, (R + r2) / 2, ink);
+  Circle(cx, cy, (R + r2) / 2 - 2, RGB(1, 1, 2));
+  Circle(cx, cy, r2 - 14, ink);
+  Circle(cx, cy, 6, RGB(5, 4, 1));
+  for (p = 0; p < 28; p++) {
+    a = p * 36000 / 28;
+    x = cx + R * Sin(a) / 65536;
+    y = cy - R * Cos(a) / 65536;
+    c = cream;
+    if (step > 0 && step <= zj_n && zj_l[step - 1] == p) c = gold;
+    ShMid(x, y - 4, ab_short[p], c);
+    // The inner letter under it.
+    i = (p * 100 - zj_shown + 2800) % 2800;
+    a = (p * 100) * 36000 / 2800;
+    x = cx + r2 * Sin(a) / 65536;
+    y = cy - r2 * Cos(a) / 65536;
+    c = dim;
+    if (step > 0 && step <= zj_n && zj_l[step - 1] == p) c = gold;
+    ShMid(x, y - 4, ab_short[(i / 100) * 5 % 28], c);
+  }
+  // The question, and what the wheel gave for each letter.
+  x = cx + R + 40;
+  y = 30;
+  Text(x, y, "Question:", dim);
+  q = zj_q;
+  for (i = 0; i < zj_len; i++) q[i] = zj_in[i];
+  q[zj_len] = 0;
+  Text(x + 80, y, q, cream);
+  y += 20;
+  for (i = 0; i < step && i < 20; i++) {
+    StrPrint(zj_buf, 160, "%-6s %4d  turns to %2d", ab_name[zj_l[i]], ab_val[zj_l[i]], zj_rot[i]);
+    xx = ShText(x, y, zj_buf, dim);
+    StrPrint(zj_buf, 160, "  gives %s", ab_name[zj_out[i]], 0, 0);
+    ShText(xx, y, zj_buf, cream);
+    y += 12;
+  }
+  y += 8;
+  xx = ShText(x, y, "Answer: ", dim);
+  for (i = 0; i < step; i++) xx = ShText(xx, y, ab_short[zj_out[i]], gold) + 4;
+  y += 24;
+  Text(x, y, "Each letter turns the inner wheel by its", dim); y += 12;
+  Text(x, y, "number; the letter under it comes out.", dim); y += 20;
+  Text(x, y, "Ibn Khaldun saw the zairja of Sidi Bel", dim); y += 12;
+  Text(x, y, "Abbes, patron of Marrakech (Doutte, p.", dim); y += 12;
+  Text(x, y, "381); his translator gave up explaining", dim); y += 12;
+  Text(x, y, "it. This wheel is only its idea: letters", dim); y += 12;
+  Text(x, y, "in, letters out, by turning a wheel. It", dim); y += 12;
+  Text(x, y, "is said to have inspired Ramon Llull; it", dim); y += 12;
+  Text(x, y, "is how the rotor of a cipher machine works.", dim);
+  Text(12, h - 12, "Type a question (m7md, salam)   Backspace   Enter: turn again   Esc", dim);
+}
+
+U0 Zairja()
+{
+  I64 k;
+  Program("Zairja");
+  Cls;
+  zj_in[0] = 's'; zj_in[1] = 'a'; zj_in[2] = 'l'; zj_in[3] = 'a'; zj_in[4] = 'm';
+  zj_len = 5;
+  ZjRun;
+  DrawIt(&ZjDraw);
+  while (1) {
+    k = GetChar;
+    if (k == 27) break;
+    if (k == 8) { if (zj_len > 0) zj_len--; }
+    else if (k == 10) { }
+    else if (k >= 32 && k < 127 && zj_len < 30) { zj_in[zj_len] = k; zj_len++; }
+    else continue;
+    ZjRun;
+  }
+  DrawIt(0);
+}
+
+// ---- Manazil: the 28 mansions of the moon ----
+// The 28 letters answer the 28 mansions (Doutte, p. 173): here in the abjad
+// order, the first letter on the first mansion, counted in equal parts of
+// 12 degrees 51 from the spring equinox, as the letter books count them.
+// The 14 luminous letters, which open the suras whose sense is hidden, are
+// half of them (p. 174).
+I64 mz_name[28], mz_gloss[28], mz_sel = 0, mz_now = 0, mz_lon = 0, mz_buf = 0;
+mz_buf = MAlloc(160);
+U0 MzL(I64 i, U8 *name, U8 *gloss) { mz_name[i] = name; mz_gloss[i] = gloss; }
+MzL(0, "ash-Sharatan", "the two signs");         MzL(1, "al-Butayn", "the little belly");
+MzL(2, "ath-Thurayya", "the Pleiades");          MzL(3, "ad-Dabaran", "the follower");
+MzL(4, "al-Haq'a", "the white spot");            MzL(5, "al-Han'a", "the brand");
+MzL(6, "adh-Dhira'", "the forearm");             MzL(7, "an-Nathra", "the gap");
+MzL(8, "at-Tarf", "the glance");                 MzL(9, "al-Jabha", "the forehead");
+MzL(10, "az-Zubra", "the mane");                 MzL(11, "as-Sarfa", "the turning");
+MzL(12, "al-'Awwa", "the barker");               MzL(13, "as-Simak", "the unarmed");
+MzL(14, "al-Ghafr", "the covering");             MzL(15, "az-Zubana", "the claws");
+MzL(16, "al-Iklil", "the crown");                MzL(17, "al-Qalb", "the heart");
+MzL(18, "ash-Shawla", "the sting");              MzL(19, "an-Na'a'im", "the ostriches");
+MzL(20, "al-Balda", "the town");                 MzL(21, "Sa'd adh-Dhabih", "luck of the slaughterer");
+MzL(22, "Sa'd Bula'", "luck of the swallower");  MzL(23, "Sa'd as-Su'ud", "luck of lucks");
+MzL(24, "Sa'd al-Akhbiya", "luck of the tents"); MzL(25, "al-Fargh al-Muqaddam", "the front spout");
+MzL(26, "al-Fargh al-Mu'akhkhar", "the rear spout"); MzL(27, "Batn al-Hut", "the belly of the fish");
+
+// Where the moon is along the zodiac, in hundredths of a degree: the mean
+// moon and its largest correction, from the days since noon of 1 January 2000.
+U0 MzMoon()
+{
+  I64 y, m, d, jd, mins, days, l, an, dd;
+  while (1) {
+    mins = SkyClock(4) * 60 + SkyClock(2);
+    d = SkyClock(7);
+    m = SkyClock(8);
+    y = 2000 + SkyClock(9);
+    if (mins == SkyClock(4) * 60 + SkyClock(2)) break;
+  }
+  jd = 367 * y - 7 * (y + (m + 9) / 12) / 4 + 275 * m / 9 + d + 1721014;
+  mins = mins - sky_tz[sky_city] * 60 - 720;
+  days = jd - 2451545;
+  l = (21832 + days * 13176396 / 10000 % 36000 + mins * 13176396 / 14400000) % 36000;
+  an = (13496 + days * 13064993 / 10000 % 36000 + mins * 13064993 / 14400000) % 36000;
+  dd = (29785 + days * 12190749 / 10000 % 36000 + mins * 12190749 / 14400000) % 36000;
+  l = l + 629 * Sin(an) / 65536;                                // the equation of the centre
+  l = l + 127 * Sin((2 * dd - an + 72000) % 36000) / 65536;     // the evection
+  l = (l + 66 * Sin(2 * dd % 36000) / 65536 + 72000) % 36000;   // the variation
+  mz_lon = l;
+  mz_now = l * 28 / 36000;
+}
+
+U0 MzDraw(I64 w, I64 h)
+{
+  I64 i, a, x, y, cx, cy, R, c, gold = RGB(5, 4, 1), cream = RGB(5, 5, 4), dim = RGB(2, 2, 3), ink = RGB(0, 0, 1);
+  I64 x2, n = 0, xx;
+  Rect(0, 0, w, h, ink);
+  R = (h - 90) / 2;
+  if (R > (w - 420) / 2) R = (w - 420) / 2;
+  cx = 40 + R;
+  cy = 36 + R;
+  Circle(cx, cy, R + 16, RGB(2, 1, 1));       // a ring: a disc, and the night inside
+  Circle(cx, cy, R - 16, ink);
+  for (i = 0; i < 28; i++) {
+    // Clockwise from the top, the first mansion at the spring equinox.
+    a = 9000 - i * 36000 / 28 - 36000 / 56;
+    x = cx + R * Cos(a) / 65536;
+    y = cy - R * Sin(a) / 65536;
+    c = dim;
+    if (ab_lum[i]) c = gold;
+    if (i == mz_sel) Rect(x - 12, y - 7, 24, 14, RGB(1, 1, 2));
+    ShMid(x, y - 4, ab_short[i], c);
+    a = 9000 - i * 36000 / 28;
+    Line(cx + (R - 16) * Cos(a) / 65536, cy - (R - 16) * Sin(a) / 65536,
+         cx + (R + 16) * Cos(a) / 65536, cy - (R + 16) * Sin(a) / 65536, ink);
+    if (ab_lum[i]) n++;
+  }
+  // The moon tonight.
+  a = 9000 - mz_lon;
+  x = cx + (R - 54) * Cos(a) / 65536;
+  y = cy - (R - 54) * Sin(a) / 65536;
+  Line(cx, cy, x, y, RGB(1, 1, 3));
+  Circle(x, y, 9, cream);
+  Circle(cx, cy, 5, RGB(1, 3, 4));
+  ShMid(cx, cy + 10, "Earth", dim);
+
+  x2 = cx + R + 50;
+  y = 30;
+  Text(x2, y, "Manazil al-qamar: the 28 mansions of the moon", gold);
+  y += 22;
+  StrPrint(mz_buf, 160, "Tonight the moon is in mansion %d, %s,", mz_now + 1, mz_name[mz_now], 0);
+  Text(x2, y, mz_buf, cream); y += 12;
+  StrPrint(mz_buf, 160, "%s; its letter is %s.", mz_gloss[mz_now], ab_name[mz_now], 0);
+  Text(x2, y, mz_buf, cream); y += 24;
+  StrPrint(mz_buf, 160, "Mansion %d: %s", mz_sel + 1, mz_name[mz_sel], 0);
+  Text(x2, y, mz_buf, gold); y += 12;
+  StrPrint(mz_buf, 160, "%s", mz_gloss[mz_sel], 0, 0);
+  Text(x2, y, mz_buf, dim); y += 12;
+  StrPrint(mz_buf, 160, "letter %s, %d in the abjad", ab_name[mz_sel], ab_val[mz_sel], 0);
+  xx = ShText(x2, y, mz_buf, dim);
+  if (ab_lum[mz_sel]) ShText(xx, y, ", luminous", gold);
+  y += 12;
+  StrPrint(mz_buf, 160, "from %d to %d degrees", mz_sel * 360 / 28, (mz_sel + 1) * 360 / 28, 0);
+  Text(x2, y, mz_buf, dim); y += 26;
+  Text(x2, y, "The moon goes round the sky in 27 days and a", dim); y += 12;
+  Text(x2, y, "third: a mansion a night. 28 mansions, 28 letters", dim); y += 12;
+  Text(x2, y, "(Doutte, p. 173). In gold the 14 luminous letters", dim); y += 12;
+  Text(x2, y, "that open the suras whose sense is hidden, alif", dim); y += 12;
+  Text(x2, y, "lam mim...: half the mansions, as al-Buni noted", dim); y += 12;
+  Text(x2, y, "(p. 174). Letters in the abjad order, mansions in", dim); y += 12;
+  Text(x2, y, "equal parts from the spring equinox.", dim);
+  Text(12, h - 12, "Left, Right: another mansion   Space: tonight   Esc", dim);
+}
+
+U0 Manazil()
+{
+  I64 k, last = -1;
+  Program("Manazil");
+  Cls;
+  MzMoon;
+  mz_sel = mz_now;
+  DrawIt(&MzDraw);
+  while (1) {
+    k = KeyHit;
+    if (k == 27 || k == 'q') break;
+    if (k == 131) mz_sel = (mz_sel + 27) % 28;
+    if (k == 130) mz_sel = (mz_sel + 1) % 28;
+    if (k == ' ') mz_sel = mz_now;
+    if (Ticks / 60000 != last) { last = Ticks / 60000; MzMoon; }
+    Sleep(50);
+  }
+  DrawIt(0);
+}

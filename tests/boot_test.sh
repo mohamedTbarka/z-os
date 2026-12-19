@@ -97,6 +97,11 @@ expect "cannot wait for a key"
 say 'Lines; "still %s\n", "alive";'
 expect "still alive"
 
+# Letters are numbers: the abjad, and the calculation of the nim.
+say 'Nim("shams", "khalid");'
+expect "= 645   remainder by nine: 6"
+expect "attacker (the first) wins 40"
+
 say 'Reboot;'
 sleep 1
 exit $status
