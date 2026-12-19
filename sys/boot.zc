@@ -7,27 +7,31 @@ I64 Fib(I64 n)
   return Fib(n - 1) + Fib(n - 2);
 }
 
+// Drawing is relative to the window and clipped to it; WinW and WinH give
+// its size in pixels. What is drawn stays until Cls.
+
 // A fan of coloured lines.
 U0 Lines()
 {
-  I64 i;
+  I64 i, w = WinW, h = WinH;
   Cls;
-  for (i = 0; i < 640; i += 8)
-    Line(i, 0, 639 - i, 479, 1 + i / 8 % 15);
-  for (i = 0; i < 480; i += 8)
-    Line(0, 479 - i, 639, i, 1 + i / 8 % 15);
-  GotoXY(0, 59);
+  for (i = 0; i < w; i += 8)
+    Line(i, 0, w - 1 - i, h - 1, 1 + i / 8 % 15);
+  for (i = 0; i < h; i += 8)
+    Line(0, h - 1 - i, w - 1, i, 1 + i / 8 % 15);
 }
 
 // The Mandelbrot set in fixed-point arithmetic (1.0 is 4096).
 U0 Mandel()
 {
-  I64 px, py, x0, y0, x, y, t, n;
+  I64 px, py, x0, y0, x, y, t, n, w = WinW, h = WinH;
+  I64 scale = 3 * 4096 / w;
+  if (2 * 4096 / h > scale) scale = 2 * 4096 / h + 1;
   Cls;
-  for (py = 0; py < 480; py++) {
-    y0 = (py - 240) * 4096 / 200;
-    for (px = 0; px < 640; px++) {
-      x0 = (px - 440) * 4096 / 200;
+  for (py = 0; py < h; py++) {
+    y0 = (py - h / 2) * scale;
+    for (px = 0; px < w; px++) {
+      x0 = (px - w * 2 / 3) * scale;
       x = 0;
       y = 0;
       n = 0;
@@ -40,24 +44,597 @@ U0 Mandel()
       if (n < 48) Plot(px, py, 1 + n % 15);
     }
   }
-  GotoXY(0, 59);
 }
 
-// A ball that bounces until a key is pressed.
+// A ball that bounces until a key is pressed. The window manager calls
+// BounceDraw for every frame it puts on screen.
+I64 ball_x = 40, ball_y = 40, ball_dx = 3, ball_dy = 2;
+
+U0 BounceDraw(I64 w, I64 h)
+{
+  ball_x += ball_dx;
+  ball_y += ball_dy;
+  if (ball_x < 12) { ball_x = 12; ball_dx = 3; }
+  if (ball_x > w - 13) { ball_x = w - 13; ball_dx = -3; }
+  if (ball_y < 12) { ball_y = 12; ball_dy = 2; }
+  if (ball_y > h - 13) { ball_y = h - 13; ball_dy = -2; }
+  Circle(ball_x, ball_y, 12, 14);
+  Text(4, h - 12, "press a key", 8);
+}
+
 U0 Bounce()
 {
-  I64 x = 320, y = 240, dx = 3, dy = 2;
+  Program("Bounce");
   Cls;
-  while (!KeyHit) {
-    Circle(x, y, 12, 0);
-    x += dx;
-    y += dy;
-    if (x < 12 || x > 627) dx = -dx;
-    if (y < 12 || y > 467) dy = -dy;
-    Circle(x, y, 12, 14);
-    Sleep(10);
+  DrawIt(&BounceDraw);
+  GetChar;
+  DrawIt(0);
+}
+
+// "Z en force" drifts around the window until a key is pressed:
+// every letter rides a wave and the colours run along the text.
+U8 *drift_text = "Z en force";
+I64 drift_x = 8, drift_y = 30, drift_dx = 2, drift_dy = 1, drift_t = 0, drift_ch = 0;
+
+U0 DriftDraw(I64 w, I64 h)
+{
+  I64 i, n = StrLen(drift_text), wave, colour;
+  drift_t++;
+  drift_x += drift_dx;
+  drift_y += drift_dy;
+  if (drift_x < 4) { drift_x = 4; drift_dx = 2; }
+  if (drift_x > w - n * 8 - 4) { drift_x = w - n * 8 - 4; drift_dx = -2; }
+  if (drift_y < 12) { drift_y = 12; drift_dy = 1; }
+  if (drift_y > h - 32) { drift_y = h - 32; drift_dy = -1; }
+  for (i = 0; i < n; i++) {
+    wave = (drift_t + i * 3) % 24;
+    if (wave > 12) wave = 24 - wave;
+    colour = 9 + (drift_t / 4 + i) % 6;
+    if (i == 0) colour = 15 - drift_t / 8 % 2;
+    drift_ch = drift_text[i];
+    Text(drift_x + i * 8, drift_y + wave - 6, &drift_ch, colour);
+  }
+  Text(4, h - 12, "press a key", 8);
+}
+
+U0 Drift()
+{
+  Program("Drift");
+  Cls;
+  DrawIt(&DriftDraw);
+  GetChar;
+  DrawIt(0);
+}
+
+// What is running, in the manner of htop: processor and memory meters, then
+// one line per task. Up and Down choose a task, k ends it, q leaves.
+I64 top_time[17], top_share[17], top_sel = 0, top_last = 0, top_ms = 1;   // 16: idle
+
+U0 TopSample()
+{
+  I64 i, t, total = 0, d[17], elapsed = Ticks - top_last;
+  for (i = 0; i <= 16; i++) {
+    if (i < 16) t = TaskTime(i); else t = IdleTime;
+    d[i] = t - top_time[i];
+    if (d[i] < 0) d[i] = t;             // the slot has a new task
+    top_time[i] = t;
+    total += d[i];
+  }
+  if (total < 1) total = 1;
+  if (elapsed > 0 && total / elapsed > 0) top_ms = total / elapsed;
+  top_last = Ticks;
+  for (i = 0; i <= 16; i++) top_share[i] = d[i] * 1000 / total;
+}
+
+U0 TopMeter(I64 share, I64 colour)
+{
+  I64 i, n = WinW / 8 - 30;
+  if (n > 40) n = 40;
+  Color(7, 0);
+  PutChar(91);
+  Color(colour, 0);
+  for (i = 0; i < n; i++) {
+    if (i * 1000 < share * n) PutChar(124); else PutChar(32);
+  }
+  Color(7, 0);
+  PutChar(93);
+}
+
+U0 TopState(I64 i)
+{
+  I64 s = TaskState(i);
+  if (i == TaskSelf) "running";
+  else if (s == 0) "ready";
+  else if (s == 1) "sleeping";
+  else "waiting";
+}
+
+U0 TopShow()
+{
+  I64 i, row = 5, n = 0, total = MemTotal >> 20, used, secs, busy = 1000 - top_share[16];
+  used = total - (MemFree >> 20);
+  for (i = 0; i < 16; i++) if (TaskName(i)) n++;
+  if (!TaskName(top_sel)) top_sel = TaskSelf;
+  secs = Ticks / 1000;
+  Cls;
+
+  Color(11, 0); " CPU ";
+  TopMeter(busy, 10);
+  Color(15, 0); " %d.%d%%\n", busy / 10, busy % 10;
+  Color(11, 0); " Mem ";
+  TopMeter(used * 1000 / total, 12);
+  Color(15, 0); " %d/%d MiB\n", used, total;
+  Color(11, 0); " Tasks ";
+  Color(15, 0); "%d", n;
+  Color(11, 0); "   Uptime ";
+  Color(15, 0); "%02d:%02d:%02d\n", secs / 3600, secs / 60 % 60, secs % 60;
+
+  GotoXY(0, 4);
+  Color(0, 10);
+  for (i = 0; i < WinW / 8; i++) PutChar(32);
+  GotoXY(1, 4); "ID";
+  GotoXY(5, 4); "STATE";
+  GotoXY(15, 4); "CPU%%";
+  GotoXY(23, 4); "TIME";
+  GotoXY(31, 4); "TASK";
+
+  for (i = 0; i < 16; i++) {
+    if (!TaskName(i)) continue;
+    if (i == top_sel) Color(0, 11); else Color(7, 0);
+    GotoXY(0, row);
+    for (n = 0; n < WinW / 8; n++) PutChar(32);
+    GotoXY(1, row); "%2d", i;
+    GotoXY(5, row); TopState(i);
+    GotoXY(14, row); "%3d.%d", top_share[i] / 10, top_share[i] % 10;
+    secs = top_time[i] / top_ms / 1000;
+    GotoXY(22, row); "%2d:%02d", secs / 60, secs % 60;
+    GotoXY(31, row); "%s", TaskName(i);
+    row++;
+  }
+
+  Color(8, 0);
+  GotoXY(1, row + 1); "Up/Down choose   k end the task   q quit";
+  Color(7, 0);
+}
+
+U0 TopMove(I64 step)
+{
+  I64 i = top_sel + step;
+  while (i >= 0 && i < 16) {
+    if (TaskName(i)) { top_sel = i; return; }
+    i += step;
+  }
+}
+
+U0 Top()
+{
+  I64 i, k, next = 0;
+  Program("Top");
+  for (i = 0; i <= 16; i++) top_time[i] = 0;
+  top_last = 0;
+  top_sel = TaskSelf;
+  while (1) {
+    k = KeyHit;
+    if (k == 113 || k == 27) break;
+    if (k == 128) TopMove(-1);
+    if (k == 129) TopMove(1);
+    if (k == 107) Kill(top_sel);
+    if (Ticks >= next) { TopSample; next = Ticks + 1000; k = 1; }
+    if (k) TopShow;
+    Sleep(40);
   }
   Cls;
+}
+
+// Ramadan: the sun has set over the mosque and dates fall from the night sky.
+// Catch them on the plate with the mouse or the Left and Right keys; a falling
+// crescent is worth five. Three dates on the ground end the evening.
+I64 ram_x[6], ram_y[6], ram_kind[6];    // kind: 0 nothing, 1 a date, 2 a crescent
+I64 ram_px = 100, ram_mouse = -1, ram_score = 0, ram_lost = 0, ram_t = 0, ram_ch = 0;
+
+U0 RamReset()
+{
+  I64 i;
+  for (i = 0; i < 6; i++) ram_kind[i] = 0;
+  ram_score = 0;
+  ram_lost = 0;
+  ram_t = 0;
+}
+
+U0 RamCrescent(I64 x, I64 y, I64 r, I64 colour)
+{
+  Circle(x, y, r, colour);
+  Circle(x + r * 2 / 5, y - r / 5, r * 4 / 5, 0);
+}
+
+// The number n, ending at x.
+U0 RamNum(I64 x, I64 y, I64 n, I64 colour)
+{
+  if (n == 0) { ram_ch = 48; Text(x - 8, y, &ram_ch, colour); }
+  while (n > 0) {
+    ram_ch = 48 + n % 10;
+    x -= 8;
+    Text(x, y, &ram_ch, colour);
+    n = n / 10;
+  }
+}
+
+U0 RamMosque(I64 w, I64 h)
+{
+  I64 i, cx = w / 2, g = h - 10;
+  Rect(0, g, w, 10, 8);
+  Rect(cx - 50, g - 40, 100, 40, 8);
+  Circle(cx, g - 40, 30, 8);
+  Rect(cx, g - 80, 1, 10, 8);
+  RamCrescent(cx, g - 84, 4, 14);
+  Rect(cx - 82, g - 86, 12, 86, 8);
+  Rect(cx + 70, g - 86, 12, 86, 8);
+  Rect(cx - 84, g - 62, 16, 3, 8);
+  Rect(cx + 68, g - 62, 16, 3, 8);
+  for (i = 0; i < 6; i++) {
+    Rect(cx - 77 - i, g - 98 + i * 2, 2 + i * 2, 2, 8);
+    Rect(cx + 75 - i, g - 98 + i * 2, 2 + i * 2, 2, 8);
+  }
+  Rect(cx - 8, g - 20, 16, 20, 0);
+  Circle(cx, g - 20, 8, 0);
+  for (i = 0; i < 2; i++) {
+    Rect(cx - 36 + i * 64, g - 28, 8, 12, 14);
+    Circle(cx - 32 + i * 64, g - 28, 4, 14);
+  }
+}
+
+U0 RamDraw(I64 w, I64 h)
+{
+  I64 i, m, speed = 2 + ram_score / 15, every = 45 - ram_score, py = h - 26;
+  if (every < 12) every = 12;
+
+  for (i = 0; i < 24; i++) {
+    if ((ram_t / 12 + i) % 7) Plot((i * 97 + 13) % w, (i * 53 + 7) % (h * 2 / 3), 7 + i % 2 * 8);
+  }
+  RamCrescent(w - 40, 34, 16, 14);
+  RamMosque(w, h);
+
+  m = MsX;
+  if (m != ram_mouse) { ram_mouse = m; if (ram_lost < 3) ram_px = m; }
+  if (ram_px < 22) ram_px = 22;
+  if (ram_px > w - 22) ram_px = w - 22;
+
+  if (ram_lost < 3) {
+    ram_t++;
+    if (ram_t % every == 0) {
+      for (i = 0; i < 6; i++) {
+        if (ram_kind[i] == 0) {
+          ram_kind[i] = 1;
+          if (Rand % 8 == 0) ram_kind[i] = 2;
+          ram_x[i] = 12 + Rand % (w - 24);
+          ram_y[i] = 12;
+          break;
+        }
+      }
+    }
+    for (i = 0; i < 6; i++) {
+      if (ram_kind[i] == 0) continue;
+      ram_y[i] += speed;
+      m = ram_x[i] - ram_px;
+      if (m < 0) m = -m;
+      if (ram_y[i] >= py - 4 && ram_y[i] <= py + 6 && m <= 24) {
+        if (ram_kind[i] == 2) ram_score += 5; else ram_score++;
+        ram_kind[i] = 0;
+      } else if (ram_y[i] > h - 12) {
+        if (ram_kind[i] == 1) ram_lost++;
+        ram_kind[i] = 0;
+      }
+    }
+  }
+
+  for (i = 0; i < 6; i++) {
+    if (ram_kind[i] == 1) {
+      Circle(ram_x[i], ram_y[i] - 2, 3, 6);
+      Circle(ram_x[i], ram_y[i] + 2, 3, 6);
+      Plot(ram_x[i] - 1, ram_y[i] - 2, 14);
+    }
+    if (ram_kind[i] == 2) RamCrescent(ram_x[i], ram_y[i], 6, 14);
+  }
+  Rect(ram_px - 22, py, 44, 3, 15);
+  Rect(ram_px - 16, py + 3, 32, 2, 7);
+
+  Text(4, 4, "Dates", 7);
+  RamNum(4 + 6 * 8 + 32, 4, ram_score, 15);
+  for (i = 0; i < 3 - ram_lost; i++) Circle(w / 2 - 12 + i * 12, 8, 3, 6);
+
+  if (ram_lost >= 3) {
+    Text(w / 2 - 60, h / 2 - 40, "Ramadan Mubarak", 14);
+    Text(w / 2 - 44, h / 2 - 24, "Dates:", 7);
+    RamNum(w / 2 + 44, h / 2 - 24, ram_score, 15);
+    Text(w / 2 - 88, h / 2 - 4, "r play again    q quit", 7);
+  } else if (ram_t < 150) {
+    Text(w / 2 - 108, h / 2 - 40, "Mouse or Left/Right: catch", 7);
+    Text(w / 2 - 108, h / 2 - 28, "the dates.  q quits.", 7);
+  }
+}
+
+U0 Ramadan()
+{
+  I64 k;
+  Program("Ramadan");
+  Cls;
+  RamReset;
+  DrawIt(&RamDraw);
+  while (1) {
+    k = GetChar;
+    if (k == 113 || k == 27) break;
+    if (k == 130) ram_px -= WinW / 16;
+    if (k == 131) ram_px += WinW / 16;
+    if (k == 114 && ram_lost >= 3) RamReset;
+  }
+  DrawIt(0);
+}
+
+// Ask: write what is on your mind and press Enter. The instant of every key
+// you press, read from the processor's clock, picks a passage of the Quran:
+// you are the source of the chance, as in the oracle of TempleOS. The passages
+// are given by their meaning in English, with sura and verse.
+I64 ask_text[16], ask_ref[16], ask_seed = 0;
+ask_text[0] = "And when My servants ask you concerning Me - indeed\nI am near. I respond to the invocation of the\nsupplicant when he calls upon Me.";
+ask_ref[0] = "2:186";
+ask_text[1] = "And your Lord says: Call upon Me; I will respond to\nyou.";
+ask_ref[1] = "40:60";
+ask_text[2] = "For indeed, with hardship will be ease. Indeed, with\nhardship will be ease.";
+ask_ref[2] = "94:5-6";
+ask_text[3] = "Unquestionably, by the remembrance of Allah hearts\nare assured.";
+ask_ref[3] = "13:28";
+ask_text[4] = "Allah does not charge a soul except with that within\nits capacity.";
+ask_ref[4] = "2:286";
+ask_text[5] = "Do not despair of the mercy of Allah. Indeed, Allah\nforgives all sins.";
+ask_ref[5] = "39:53";
+ask_text[6] = "So remember Me; I will remember you. And be grateful\nto Me and do not deny Me.";
+ask_ref[6] = "2:152";
+ask_text[7] = "And whoever relies upon Allah - then He is sufficient\nfor him.";
+ask_ref[7] = "65:3";
+ask_text[8] = "And We are closer to him than his jugular vein.";
+ask_ref[8] = "50:16";
+ask_text[9] = "Your Lord has not taken leave of you, nor has He\ndetested you.";
+ask_ref[9] = "93:3";
+ask_text[10] = "Indeed, Allah is with the patient.";
+ask_ref[10] = "2:153";
+ask_text[11] = "If you are grateful, I will surely increase you in\nfavor.";
+ask_ref[11] = "14:7";
+ask_text[12] = "So do not weaken and do not grieve, and you will be\nsuperior if you are true believers.";
+ask_ref[12] = "3:139";
+ask_text[13] = "Do not grieve; indeed Allah is with us.";
+ask_ref[13] = "9:40";
+ask_text[14] = "Fear not. Indeed, I am with you both; I hear and I\nsee.";
+ask_ref[14] = "20:46";
+ask_text[15] = "And He is with you wherever you are.";
+ask_ref[15] = "57:4";
+
+// Reads a line; every key stirs the seed. Returns how many characters.
+I64 AskLine()
+{
+  I64 k, n = 0;
+  while (1) {
+    k = GetChar;
+    ask_seed = ask_seed * 31 + TaskTime(TaskSelf) + IdleTime + Ticks;
+    if (k == 10) break;
+    if (k == 27) return -1;
+    if (k == 8) {
+      if (n > 0) { n--; PutChar(8); }
+    } else if (k >= 32 && k < 127 && n < 200) {
+      n++;
+      PutChar(k);
+    }
+  }
+  "\n";
+  return n;
+}
+
+U0 Ask()
+{
+  I64 i, n;
+  U8 *p;
+  Program("Ask");
+  Cls;
+  Color(14, 0);
+  "In the name of Allah, the Most Gracious, the Most Merciful\n\n";
+  while (1) {
+    Color(8, 0);
+    "Write, then Enter. An empty line or Esc leaves.\n";
+    Color(10, 0);
+    "> ";
+    Color(15, 0);
+    n = AskLine;
+    if (n < 1) break;
+    if (ask_seed < 0) ask_seed = -ask_seed;
+    i = ask_seed / 7 % 16;
+    p = ask_text[i];
+    "\n";
+    Color(14, 0);
+    for (n = 0; p[n]; n++) {
+      PutChar(p[n]);
+      Sleep(25);
+    }
+    Color(11, 0);
+    "\n  Quran %s\n\n", ask_ref[i];
+  }
+  Color(7, 0);
+  "\n";
+}
+
+// Hira: in the manner of the After Egypt game of TempleOS, a walk up a holy
+// mountain. You are a pilgrim leaving Mecca by night to climb Jabal al-Nour, the
+// Mountain of Light, to the cave of Hira where the first words of the Quran
+// were revealed. The Prophet is not drawn, as tradition asks. Up climbs, Down
+// goes back, Space jumps the stones that roll down the path.
+I64 hira_s = 0, hira_jump = 0, hira_t = 0;          // s: 0 to 5000 along the path
+I64 hira_stone[3];                                   // where each stone is; -1: none
+I64 hira_x = 0, hira_y = 0;                          // set by HiraAt
+I64 hira_say[6];
+hira_say[0] = "Mecca, the year 610. You set out by night.";
+hira_say[1] = "Jabal al-Nour, the Mountain of Light, rises\nnorth-east of the city.";
+hira_say[2] = "Near its summit is a small cave: Hira.";
+hira_say[3] = "Muhammad, peace be upon him, used to withdraw\nthere to reflect.";
+hira_say[4] = "In the month of Ramadan the angel Jibril came\nto him there with the first words of the Quran.";
+hira_say[5] = "Recite in the name of your Lord who created -\nCreated man from a clinging substance.\nRecite, and your Lord is the most Generous -\nWho taught by the pen -\nTaught man that which he knew not.";
+
+// The point at s along the path, for a window of w by h.
+U0 HiraAt(I64 s, I64 w, I64 h)
+{
+  I64 px[6], py[6], i, f;
+  px[0] = 80;  py[0] = 900;
+  px[1] = 400; py[1] = 900;
+  px[2] = 800; py[2] = 750;
+  px[3] = 500; py[3] = 600;
+  px[4] = 700; py[4] = 480;
+  px[5] = 600; py[5] = 380;
+  if (s < 0) s = 0;
+  if (s > 5000) s = 5000;
+  i = s / 1000;
+  if (i > 4) i = 4;
+  f = s - i * 1000;
+  hira_x = (px[i] * 1000 + (px[i + 1] - px[i]) * f) * w / 1000000;
+  hira_y = (py[i] * 1000 + (py[i + 1] - py[i]) * f) * h / 1000000;
+}
+
+U0 HiraDraw(I64 w, I64 h)
+{
+  I64 i, y, x0, y0, gy = h * 9 / 10, ax = w * 62 / 100, ay = h * 30 / 100, line, start;
+  U8 *p;
+  hira_t++;
+
+  for (i = 0; i < 24; i++) {
+    if ((hira_t / 12 + i) % 7) Plot((i * 97 + 13) % w, (i * 53 + 7) % (h / 2), 7 + i % 2 * 8);
+  }
+  Circle(w - 40, 30, 12, 14);
+  Circle(w - 35, 27, 10, 0);
+
+  // The mountain, the ground, and the Kaaba in the valley.
+  for (y = ay; y < gy; y++) {
+    i = (y - ay) * 1000 / (gy - ay);
+    x0 = ax - (ax - w / 4) * i / 1000;
+    Rect(x0, y, ax + (w - ax) * i / 1000 - x0, 1, 8);
+  }
+  Rect(0, gy, w, h - gy, 6);
+  Rect(w * 8 / 100 - 34, gy - 20, 20, 20, 7);
+  Rect(w * 8 / 100 - 33, gy - 19, 18, 19, 0);
+  Rect(w * 8 / 100 - 33, gy - 14, 18, 2, 14);
+  Rect(w * 8 / 100 - 26, gy - 8, 4, 8, 14);
+
+  // The path, then the cave at its end.
+  HiraAt(0, w, h);
+  for (i = 1; i <= 5; i++) {
+    x0 = hira_x;
+    y0 = hira_y;
+    HiraAt(i * 1000, w, h);
+    Line(x0, y0, hira_x, hira_y, 7);
+  }
+  if (hira_s >= 5000) Circle(hira_x, hira_y - 6, 12 + hira_t / 4 % 4, 14);
+  Circle(hira_x, hira_y - 6, 8, 0);
+  Rect(hira_x - 8, hira_y - 6, 17, 6, 0);
+
+  // Stones roll down from the cave while the pilgrim is on the mountain.
+  if (hira_s >= 1000 && hira_s < 5000) {
+    if (hira_t % 80 == 0) {
+      for (i = 0; i < 3; i++) {
+        if (hira_stone[i] < 0) { hira_stone[i] = 4900; break; }
+      }
+    }
+  }
+  for (i = 0; i < 3; i++) {
+    if (hira_stone[i] < 0) continue;
+    hira_stone[i] -= 14;
+    if (hira_stone[i] < 1000 || hira_s >= 5000) { hira_stone[i] = -1; continue; }
+    y = hira_stone[i] - hira_s;
+    if (y < 0) y = -y;
+    if (y < 30 && hira_jump == 0) {
+      hira_s -= 300;
+      if (hira_s < 1000) hira_s = 1000;
+      hira_stone[i] = -1;
+      continue;
+    }
+    HiraAt(hira_stone[i], w, h);
+    Circle(hira_x, hira_y - 3, 3, 7);
+  }
+
+  // The pilgrim.
+  if (hira_s < 5000) {
+    HiraAt(hira_s, w, h);
+    y = 0;
+    if (hira_jump > 0) {
+      hira_jump--;
+      y = 10 - (hira_jump - 9) * (hira_jump - 9) / 8;
+    }
+    Rect(hira_x - 2, hira_y - 9 - y, 4, 9, 15);
+    Circle(hira_x, hira_y - 12 - y, 2, 6);
+  }
+
+  // What the place says, one line of text after the other.
+  p = hira_say[hira_s / 1000];
+  line = 0;
+  start = 0;
+  y0 = h - 30;
+  if (hira_s >= 5000) y0 = 6;
+  for (i = 0; 1; i++) {
+    if (p[i] == 10 || p[i] == 0) {
+      x0 = p[i];
+      p[i] = 0;
+      Text(8, y0 + line * 10, p + start, 14 * (hira_s >= 5000));
+      p[i] = x0;
+      line++;
+      start = i + 1;
+      if (x0 == 0) break;
+    }
+  }
+  if (hira_s >= 5000) {
+    Text(8, y0 + line * 10 + 4, "Quran 96:1-5", 11);
+    Text(8, h - 14, "Enter: ask     q: leave", 7);
+  } else if (hira_s < 1000) {
+    Text(8, h - 14, "Up: climb   Down: go back   Space: jump   q: leave", 0);
+  }
+}
+
+U0 Hira()
+{
+  I64 k, i;
+  Program("Hira");
+  hira_s = 0;
+  hira_jump = 0;
+  for (i = 0; i < 3; i++) hira_stone[i] = -1;
+  Cls;
+  DrawIt(&HiraDraw);
+  while (1) {
+    k = GetChar;
+    if (k == 113 || k == 27) break;
+    if (hira_s >= 5000) {
+      if (k == 10) { DrawIt(0); Ask; return; }
+      continue;
+    }
+    if (k == 128) hira_s += 30;
+    if (k == 129 && hira_s >= 30) hira_s -= 30;
+    if (k == 32 && hira_jump == 0) hira_jump = 18;
+    if (hira_s > 5000) hira_s = 5000;
+  }
+  DrawIt(0);
+}
+
+// Draw with the mouse until a key is pressed.
+U0 Paint()
+{
+  I64 x, y, px = -1, py;
+  Program("Paint");
+  Cls;
+  "Hold the left button to draw. Press a key to stop.\n";
+  while (!KeyHit) {
+    x = MsX;
+    y = MsY;
+    if (MsB & 1) {
+      if (px >= 0) Line(px, py, x, y, 14);
+      px = x;
+      py = y;
+    } else {
+      px = -1;
+    }
+    Sleep(5);
+  }
 }
 
 // A scale on the PC speaker.
@@ -80,9 +657,26 @@ Color(15, 0);
 Color(7, 0);
 "  or  ";
 Color(15, 0);
-"Mandel;";
+"Riad;";
 Color(7, 0);
 "  or  ";
 Color(15, 0);
-"\"%%d\\n\", Fib(20);\n\n";
+"Lila;";
 Color(7, 0);
+"  or  ";
+Color(15, 0);
+"Knots;";
+Color(7, 0);
+"  or  ";
+Color(15, 0);
+"Salt;";
+Color(7, 0);
+"  or  ";
+Color(15, 0);
+"Zellige;";
+Color(7, 0);
+"  or  ";
+Color(15, 0);
+"Sky;\n";
+Color(7, 0);
+"Programs; lists them all. F1 is help on the program in front.\n\n";
