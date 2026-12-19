@@ -603,8 +603,13 @@ static Lex inside(const Val *a)
     return l;
 }
 
+/* out is V_NONE when the key is missing, never left as it was: callers test
+ * it with is_name() whether or not it was found. */
 static int dict_get(const Val *d, const char *key, Val *out)
 {
+    Val dict = *d;                      /* d may be out */
+    d = &dict;
+    *out = (Val){0};
     if (d->t != V_DICT)
         return 0;
     Lex l = {d->p + 2, d->p + d->n};
@@ -815,14 +820,16 @@ static int stream(Pdf *p, const Val *d, Buf *out)
     return 1;
 }
 
-static void keep(Pdf *p, u8 *b)
+/* The buffer lives as long as the document; 0 when it could not be kept
+ * (then it is already freed). */
+static int keep(Pdf *p, u8 *b)
 {
     if (p->nkeep == p->capkeep) {
         i64 n = p->capkeep ? p->capkeep * 2 : 16;
         u8 **k = kmalloc(n * sizeof *k);
         if (!k) {
             kfree(b);
-            return;
+            return 0;
         }
         if (p->keep) {
             memcpy(k, p->keep, p->nkeep * sizeof *k);
@@ -832,6 +839,7 @@ static void keep(Pdf *p, u8 *b)
         p->capkeep = n;
     }
     p->keep[p->nkeep++] = b;
+    return 1;
 }
 
 /* Every "N G obj" in the file; a later one wins, as in an incremental update. */
@@ -886,7 +894,8 @@ static void object_streams(Pdf *p)
             drop(&b);
             continue;
         }
-        keep(p, b.p);
+        if (!keep(p, b.p))
+            continue;
         Lex h = {b.p, b.p + first};
         for (i64 k = 0; k < count && k < 100000; k++) {
             Val on, off;
@@ -1008,10 +1017,13 @@ Pdf *pdf_open(const unsigned char *data, long n)
         Val d, ty;
         if (!value(&l, &d, 0) || d.t != V_DICT || !dict_get(&d, "Type", &ty))
             continue;
-        if (is_name(&ty, "XRef")) {
+        if (is_name(&ty, "XRef")) {     /* what the trailer already said stays */
+            Val v;
             dict_get(&d, "Root", &p->root);
-            dict_get(&d, "Info", &p->info);
-            dict_get(&d, "Encrypt", &enc);
+            if (dict_get(&d, "Info", &v))
+                p->info = v;
+            if (dict_get(&d, "Encrypt", &v))
+                enc = v;
         }
     }
     for (i64 i = 0; i < p->nobj && p->root.t == V_NONE; i++) {
@@ -1236,8 +1248,9 @@ typedef struct {
 } Width;
 
 typedef struct {
-    const u8 *key;
+    char key[64];                       /* its resource name, copied: the content may be freed */
     i64 keyn;
+    const u8 *res;                      /* the resources it was found in */
     int two;                            /* two bytes to a code */
     u32 enc[256];
     i64 w[256], first, last, missing;
@@ -1639,20 +1652,20 @@ static void image(Page_ *g, i64 w, i64 h)
 
 static Font *font_for(Page_ *g, const Val *res, const Val *name)
 {
+    i64 n = name->n < 63 ? name->n : 63;
     for (int i = 0; i < g->nfont; i++)
-        if (g->font[i].keyn == name->n && !memcmp(g->font[i].key, name->p, name->n))
+        if (g->font[i].keyn == n && g->font[i].res == res->p && !memcmp(g->font[i].key, name->p, n))
             return &g->font[i];
     if (g->nfont == FONTS)
         return &g->font[0];
     Font *f = &g->font[g->nfont++];
     memset(f, 0, sizeof *f);
-    f->key = name->p;
-    f->keyn = name->n;
+    memcpy(f->key, name->p, n);
+    f->key[n] = 0;
+    f->keyn = n;
+    f->res = res->p;
     Val fonts, one;
-    char key[64];
-    i64 n = name->n < 63 ? name->n : 63;
-    memcpy(key, name->p, n);
-    key[n] = 0;
+    const char *key = f->key;
     if (get(g->pdf, res, "Font", &fonts) && dict_get(&fonts, key, &one))
         load_font(g->pdf, &one, f);
     else
