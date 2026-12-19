@@ -189,6 +189,14 @@ i64 rtc_seconds(void);              /* the battery clock: seconds since midnight
 void serial_init(void);
 void serial_putc(char c);
 void hw_init(void);
+
+/* ata.c: hard disks, 512-byte sectors */
+void ata_init(void);
+int ata_count(void);
+u64 ata_sectors(int d);
+const char *ata_model(int d);
+const char *ata_place(int d);
+int ata_rw(int d, u64 lba, u64 n, u8 *buf, int write);
 extern volatile u8 key_down[128];   /* by scan code: is the key held? */
 
 /* math.c: angles in hundredths of a degree, sines times 65536 */

@@ -10,6 +10,7 @@ void kmain(void)
     task_init();
     wm_init();
     hw_init();
+    ata_init();
     shell_init();
 
     con_color(14, 0);

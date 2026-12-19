@@ -221,6 +221,14 @@ static i64 b_heapcheck(void) { return heap_check(); }
 static i64 b_clock(void) { return rtc_seconds(); }
 static i64 b_taskwin(i64 slot) { Task *t = task_at(slot); return t ? t->cols > 0 : 0; }
 static i64 b_taskdaemon(i64 slot) { Task *t = task_at(slot); return t ? t->daemon : 0; }
+/* Hard disks: DiskCount, DiskSize(d) in sectors, DiskModel(d), DiskPlace(d), and
+ * DiskRead/DiskWrite(d, lba, buf, n) of n sectors of 512 bytes: 0 or -1. */
+static i64 b_disks(void) { return ata_count(); }
+static i64 b_disksize(i64 d) { return ata_sectors(d); }
+static i64 b_diskmodel(i64 d) { return (i64)ata_model(d); }
+static i64 b_diskplace(i64 d) { return (i64)ata_place(d); }
+static i64 b_diskread(i64 d, i64 lba, u8 *buf, i64 n) { return n < 0 || !buf ? -1 : ata_rw(d, lba, n, buf, 0); }
+static i64 b_diskwrite(i64 d, i64 lba, u8 *buf, i64 n) { return n < 0 || !buf ? -1 : ata_rw(d, lba, n, buf, 1); }
 static i64 b_taskprog(i64 slot) { Task *t = task_at(slot); return t ? (i64)(t->prog ? t->prog : t->title) : 0; }
 
 /* FNV-1a over n bytes from p, as a positive number. */
@@ -371,6 +379,8 @@ static const struct {
     {"Clock", b_clock, 0},        {"Hash", b_hash, 2},          {"KText", b_ktext, 1},
     {"TaskWin", b_taskwin, 1},    {"TaskDaemon", b_taskdaemon, 1},  {"TaskProg", b_taskprog, 1},
     {"StrPrint", ksnprintf, -1},
+    {"DiskCount", b_disks, 0},    {"DiskSize", b_disksize, 1},  {"DiskModel", b_diskmodel, 1},
+    {"DiskPlace", b_diskplace, 1}, {"DiskRead", b_diskread, 4}, {"DiskWrite", b_diskwrite, 4},
 };
 
 /* ---- line input ---- */

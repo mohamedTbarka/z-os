@@ -17,7 +17,7 @@ RES_H := $(lastword $(subst x, ,$(RES)))
 ASDEFS := -DSTAGE2_SECTORS=$(STAGE2_SECTORS) -DKERNEL_SECTORS=$(KERNEL_SECTORS) \
           -DRES_W=$(RES_W) -DRES_H=$(RES_H)
 
-OBJS := $(addprefix $(BUILD)/,entry.o main.o lib.o fmt.o heap.o gfx.o math.o tex.o hw.o task.o win.o zc.o shell.o)
+OBJS := $(addprefix $(BUILD)/,entry.o main.o lib.o fmt.o heap.o gfx.o math.o tex.o hw.o ata.o task.o win.o zc.o shell.o)
 QEMU := qemu-system-x86_64 -drive format=raw,file=$(IMG)
 
 ISO := $(BUILD)/z.iso
