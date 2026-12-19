@@ -58,6 +58,7 @@ expect "sq=144 fib=6765"
 # Mistakes come back to the prompt.
 say 'I64 zero = 0; "%d\n", 1 / zero;'
 expect "divide by zero"
+expect "Back to the prompt."    # keys typed before this are dropped
 say 'I64 Deep(I64 n) { return Deep(n + 1) + 1; }'
 say 'Deep(0);'
 expect "Stack overflow."
