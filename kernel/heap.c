@@ -71,6 +71,14 @@ void kfree(void *p)
         }
 }
 
+u64 heap_total(void)
+{
+    u64 n = 0;
+    for (Blk *b = head; b; b = b->next)
+        n += b->size;
+    return n;
+}
+
 u64 heap_free(void)
 {
     u64 n = 0;

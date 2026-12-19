@@ -1,43 +1,83 @@
-/* The shell: every line typed is handed to the compiler and run. */
+/* Terminals: every line typed is handed to the compiler and run. Each
+ * terminal is a task with a window; they all share what has been compiled. */
 
 #include "k.h"
 #include "zc.h"
 
 #define ARENA (1 << 20)
-#define STACK_LIMIT ((void *)0x110000)  /* the stack runs from 0x200000 down */
 #define HISTORY 16
 #define LINE_MAX 256
 
 extern const char boot_zc[];
 
-static void *prompt_jb[5];
-static char input[4096];
-static char history[HISTORY][LINE_MAX];
-static int nhistory;
+typedef struct {
+    const char *first;              /* what to run before the first prompt */
+    int nhistory;
+    char history[HISTORY][LINE_MAX];
+    char input[32768];                /* one statement, however many lines */
+} Term;
 
-__attribute__((noreturn)) static void back_to_prompt(const char *why)
+/* Give up on what is running. In a draw function, the window manager drops
+ * it; in a terminal, back to its prompt. */
+__attribute__((noreturn)) static void stop(const char *why)
 {
+    if (wm_drawing)
+        wm_draw_abort(why);
     snd(0);
     key_flush();
+    cur->brk = 0;
+    cur->draw = NULL;
     con_cursor(0);
     con_color(12, 0);
     kprintf("\n%s\n", why);
     con_color(7, 0);
-    __builtin_longjmp(prompt_jb, 1);
+    if (!cur->has_jb)
+        task_exit();
+    __builtin_longjmp(cur->jb, 1);
 }
 
-static void on_break(void) { back_to_prompt("Break."); }
-static void on_overflow(void) { back_to_prompt("Stack overflow."); }
-static void on_fault(void) { back_to_prompt("Back to the prompt."); }
+static void on_overflow(void) { stop("Stack overflow."); }
+static void on_fault(void) { stop(wm_drawing ? "The draw function failed: stopped." : "Back to the prompt."); }
+
+/* Compiled into every loop; runs when `attention` is set. */
+static void on_attention(void)
+{
+    attention = 0;
+    if (wm_drawing) {
+        wm_draw_tick();
+        return;
+    }
+    if (cur->brk)
+        stop("Break.");
+    task_yield();
+}
 
 /* ---- functions callable from ZC ---- */
 
 static i64 b_putchar(i64 c) { con_putc(c); return c; }
-static i64 b_cls(void) { gfx_clear(); return 0; }
+static i64 b_cls(void) { wm_clear(); return 0; }
 static i64 b_ticks(void) { return ticks; }
 static i64 b_malloc(i64 n) { return (i64)kmalloc(n); }
 static i64 b_free(void *p) { kfree(p); return 0; }
 static i64 b_memfree(void) { return heap_free(); }
+static i64 b_memtotal(void) { return heap_total(); }
+
+/* What a task monitor needs. Times are in units of 1024 clock cycles. */
+static i64 b_taskname(i64 slot) { Task *t = task_at(slot); return t ? (i64)t->title : 0; }
+static i64 b_taskstate(i64 slot) { Task *t = task_at(slot); return t ? t->state : -1; }
+static i64 b_tasktime(i64 slot) { Task *t = task_at(slot); return t ? task_time(t) >> 10 : 0; }
+static i64 b_idletime(void) { return task_time(NULL) >> 10; }
+static i64 b_taskself(void) { return cur->slot; }
+
+static i64 b_kill(i64 slot)
+{
+    Task *t = task_at(slot);
+    if (!t || !t->cols || t == cur || wm_drawing)   /* not the window manager, not itself */
+        return 0;
+    task_kill(t);
+    return 1;
+}
+
 static i64 b_strlen(const char *s) { return strlen(s); }
 static i64 b_strcmp(const char *a, const char *b) { return strcmp(a, b); }
 static i64 b_inb(i64 port) { return inb(port); }
@@ -45,33 +85,90 @@ static i64 b_outb(i64 port, i64 v) { outb(port, v); return 0; }
 static i64 b_kbdfr(void) { kbd_layout(1); return 0; }
 static i64 b_kbdus(void) { kbd_layout(0); return 0; }
 
+/* Drawing is relative to the window of the task, and clipped to it. Colours:
+ * 0 to 15 are the usual ones, 32 to 247 the cube that RGB picks from, and
+ * 255 erases: in a texture it leaves a hole to see through. */
+static i64 ink(i64 c) { return (c >= 32 && c < 248) || c == CLEAR ? c : c & 15; }
+static i64 b_rgb(i64 r, i64 g, i64 b)
+{
+    r = r < 0 ? 0 : r > 5 ? 5 : r;
+    g = g < 0 ? 0 : g > 5 ? 5 : g;
+    b = b < 0 ? 0 : b > 5 ? 5 : b;
+    return 32 + r * 36 + g * 6 + b;
+}
+/* Where the drawing goes: the window, unless the task has chosen a texture. */
+static DC *dc(void) { return !wm_drawing && cur->into ? cur->into : wm_dc(); }
+
+static i64 b_plot(i64 x, i64 y, i64 c) { gfx_plot(dc(), x, y, ink(c)); return 0; }
+static i64 b_line(i64 x0, i64 y0, i64 x1, i64 y1, i64 c) { gfx_line(dc(), x0, y0, x1, y1, ink(c)); return 0; }
+static i64 b_rect(i64 x, i64 y, i64 w, i64 h, i64 c) { gfx_rect(dc(), x, y, w, h, ink(c)); return 0; }
+static i64 b_circle(i64 x, i64 y, i64 r, i64 c) { gfx_circle(dc(), x, y, r, ink(c)); return 0; }
+static i64 b_text(i64 x, i64 y, const char *s, i64 c) { gfx_text(dc(), x, y, s, ink(c)); return 0; }
+
+/* A call takes six arguments at most, so the colour of a triangle is set apart. */
+static i64 pen = 15;
+static i64 b_pen(i64 c) { pen = ink(c); return 0; }
+static i64 b_tri(i64 x0, i64 y0, i64 x1, i64 y1, i64 x2, i64 y2) { gfx_tri(dc(), x0, y0, x1, y1, x2, y2, pen); return 0; }
+
+/* Textures. TexInto(t) sends the drawing of this task to t, TexInto(0) back to its window. */
+static i64 b_texnew(i64 w, i64 h) { return (i64)tex_new(w, h); }
+static i64 b_texfree(Tex *t) { if (cur->into == &t->dc) cur->into = NULL; tex_free(t); return 0; }
+static i64 b_texinto(Tex *t) { cur->into = t ? &t->dc : NULL; return 0; }
+static i64 b_shade(i64 level) { tex_shade(level); return 0; }
+static i64 b_strip(Tex *t, i64 u, i64 x, i64 y, i64 height, i64 width) { tex_strip(wm_dc(), t, u, x, y, height, width); return 0; }
+static i64 b_floor(Tex *t, i64 *p, i64 horizon) { tex_floor(wm_dc(), t, p, horizon); return 0; }
+
+/* Is the key with this scan code held down, in the window that has the keyboard? */
+static i64 b_key(i64 sc) { return wm_target() == focus && sc >= 0 && sc < 128 ? key_down[sc] : 0; }
+static i64 b_winw(void) { return wm_target()->cols * CELL; }
+static i64 b_winh(void) { return wm_target()->rows * CELL; }
+static i64 b_msx(void) { return mouse_x - wm_target()->x; }
+static i64 b_msy(void) { return mouse_y - wm_target()->y; }
+static i64 b_msb(void) { return wm_target() == focus ? mouse_buttons : 0; }
+
+static i64 b_drawit(void *fn)
+{
+    if (!wm_drawing)
+        cur->draw = fn;
+    return 0;
+}
+
+static i64 b_spawn(const char *src) { shell_open(src); return 0; }
+static i64 b_program(const char *name) { cur->prog = name; return 0; }
+static i64 b_term(void) { shell_open(""); return 0; }
+static i64 b_exit(void) { if (!wm_drawing) task_exit(); return 0; }
+
 static i64 b_getchar(void)
 {
+    if (wm_drawing)
+        stop("A draw function cannot wait for a key: stopped.");
     for (;;) {
-        if (break_flag)
-            on_break();
         int c = key_poll();
+        if (cur->brk)
+            stop("Break.");
         if (c)
             return c;
-        halt();
+        key_wait();
     }
 }
 
 static i64 b_keyhit(void)
 {
-    if (break_flag)
-        on_break();
-    return key_poll();
+    if (cur->brk && !wm_drawing)
+        stop("Break.");
+    return wm_drawing ? 0 : key_poll();
 }
 
 static i64 b_sleep(i64 ms)
 {
+    if (wm_drawing)
+        stop("A draw function cannot sleep: stopped.");
     u64 end = ticks + (ms > 0 ? ms : 0);
-    while (ticks < end) {
-        if (break_flag)
-            on_break();
-        halt();
-    }
+    do {
+        task_sleep(end > ticks ? end - ticks : 0);
+        if (cur->brk)
+            stop("Break.");
+    } while (ticks < end);
     return 0;
 }
 
@@ -91,6 +188,13 @@ static i64 b_seed(i64 s)
     return 0;
 }
 
+static i64 b_shutdown(void)
+{
+    power_off();
+    stop("The machine did not turn off: switch it off by hand.");
+    return 0;
+}
+
 static i64 b_reboot(void)
 {
     outb(0x64, 0xFE);
@@ -102,22 +206,33 @@ static i64 b_reboot(void)
 static i64 b_help(void)
 {
     kprintf("Everything you type is compiled to machine code and run.\n\n"
-            "  \"Hello %%d\\n\", 6 * 7;                 print (a string statement calls Print)\n"
-            "  I64 x = 5;  U8 *s = \"hi\";  I64 a[10];  variables: I64, U8, pointers, arrays\n"
-            "  I64 Sq(I64 n) { return n * n; }        define a function\n"
-            "  Mandel;                                call one (no arguments: no parentheses)\n"
-            "  if else while for break continue return, and the usual C operators\n"
-            "  Up/Down recall lines. Ctrl+C stops a running program.\n\n"
+            "  \"Hello %%d\\n\", 6 * 7;       a string statement prints\n"
+            "  I64 x = 5;  U8 *s = \"hi\";   variables: I64, U8, pointers\n"
+            "  I64 a[10];                  and arrays\n"
+            "  I64 Sq(I64 n) { return n * n; }\n"
+            "  Mandel;                     no arguments: no parentheses\n"
+            "  if else while for break continue return, C operators\n\n"
+            "  Spawn(\"Bounce;\");           run it in a new window\n"
+            "  DrawIt(&F);                 call U0 F(I64 w, I64 h) for\n"
+            "                              every frame; DrawIt(0); stops\n\n"
+            "Up/Down recall lines. Ctrl+C stops a running program.\n"
+            "Shutdown; turns the machine off, Reboot; restarts it.\n"
+            "F1 help on the program in front, F2 new terminal, F3 next\n"
+            "window, F4 close window. Programs; lists what there is.\n"
+            "Drag a title bar to move a window, its bottom right corner\n"
+            "to resize it.\n\n"
             "Functions:\n");
     const char *name;
-    for (int i = 0; (name = zc_function(i)); i++) {
+    int i;
+    for (i = 0; (name = zc_function(i)); i++) {
         kprintf("  %s", name);
-        for (u64 n = strlen(name); n < 14; n++)
+        for (u64 n = strlen(name); n < 12; n++)
             con_putc(' ');
-        if (i % 5 == 4)
+        if (i % 4 == 3)
             con_putc('\n');
     }
-    con_putc('\n');
+    if (i % 4)
+        con_putc('\n');
     return 0;
 }
 
@@ -128,31 +243,42 @@ static const struct {
 } builtins[] = {
     {"Print", kprintf, -1},     {"PutChar", b_putchar, 1},  {"GetChar", b_getchar, 0},
     {"KeyHit", b_keyhit, 0},    {"Cls", b_cls, 0},          {"Color", con_color, 2},
-    {"GotoXY", con_goto, 2},    {"Plot", gfx_plot, 3},      {"Line", gfx_line, 5},
-    {"Rect", gfx_rect, 5},      {"Circle", gfx_circle, 4},  {"Sleep", b_sleep, 1},
+    {"GotoXY", con_goto, 2},    {"Plot", b_plot, 3},        {"Line", b_line, 5},
+    {"Rect", b_rect, 5},        {"Circle", b_circle, 4},    {"Sleep", b_sleep, 1},
     {"Ticks", b_ticks, 0},      {"Rand", b_rand, 0},        {"Seed", b_seed, 1},
     {"MAlloc", b_malloc, 1},    {"Free", b_free, 1},        {"MemFree", b_memfree, 0},
     {"StrLen", b_strlen, 1},    {"StrCmp", b_strcmp, 2},    {"MemSet", memset, 3},
     {"MemCpy", memcpy, 3},      {"InB", b_inb, 1},          {"OutB", b_outb, 2},
     {"Snd", snd, 1},            {"KbdFr", b_kbdfr, 0},      {"KbdUs", b_kbdus, 0},
-    {"Help", b_help, 0},        {"Reboot", b_reboot, 0},
+    {"Help", b_help, 0},        {"Reboot", b_reboot, 0},    {"Text", b_text, 4},
+    {"WinW", b_winw, 0},        {"WinH", b_winh, 0},        {"MsX", b_msx, 0},
+    {"MsY", b_msy, 0},          {"MsB", b_msb, 0},          {"DrawIt", b_drawit, 1},
+    {"Spawn", b_spawn, 1},      {"Term", b_term, 0},        {"Exit", b_exit, 0},
+    {"MemTotal", b_memtotal, 0},  {"TaskName", b_taskname, 1},  {"TaskState", b_taskstate, 1},
+    {"TaskTime", b_tasktime, 1},  {"IdleTime", b_idletime, 0},  {"TaskSelf", b_taskself, 0},
+    {"Kill", b_kill, 1},          {"Shutdown", b_shutdown, 0},  {"Sin", math_sin, 1},
+    {"Cos", math_cos, 1},         {"ATan2", math_atan2, 2},     {"Sqrt", math_sqrt, 1},
+    {"RGB", b_rgb, 3},            {"Pen", b_pen, 1},            {"Tri", b_tri, 6},
+    {"Key", b_key, 1},            {"TexNew", b_texnew, 2},      {"TexFree", b_texfree, 1},
+    {"TexInto", b_texinto, 1},    {"Shade", b_shade, 1},        {"Strip", b_strip, 6},
+    {"Floor", b_floor, 3},        {"Program", b_program, 1},
 };
 
 /* ---- line input ---- */
 
-static void remember(const char *line)
+static void remember(Term *tm, const char *line)
 {
     if (!*line || strlen(line) >= LINE_MAX)
         return;
-    if (nhistory && !strcmp(history[(nhistory - 1) % HISTORY], line))
+    if (tm->nhistory && !strcmp(tm->history[(tm->nhistory - 1) % HISTORY], line))
         return;
-    memcpy(history[nhistory++ % HISTORY], line, strlen(line) + 1);
+    memcpy(tm->history[tm->nhistory++ % HISTORY], line, strlen(line) + 1);
 }
 
 /* Reads one line into dst. Returns its length, or -1 on Ctrl+C. */
-static int readline(char *dst, int max)
+static int readline(Term *tm, char *dst, int max)
 {
-    int n = 0, at = nhistory;
+    int n = 0, at = tm->nhistory;
 
     for (;;) {
         con_cursor(1);
@@ -162,7 +288,7 @@ static int readline(char *dst, int max)
         if (c == '\n') {
             con_putc('\n');
             dst[n] = 0;
-            remember(dst);
+            remember(tm, dst);
             return n;
         }
         if (c == 3) {
@@ -176,15 +302,15 @@ static int readline(char *dst, int max)
             }
         } else if (c == KEY_UP || c == KEY_DOWN) {
             int to = at + (c == KEY_UP ? -1 : 1);
-            if (to < 0 || to < nhistory - HISTORY || to > nhistory)
+            if (to < 0 || to < tm->nhistory - HISTORY || to > tm->nhistory)
                 continue;
             at = to;
             while (n) {
                 n--;
                 con_putc('\b');
             }
-            if (at < nhistory) {
-                const char *h = history[at % HISTORY];
+            if (at < tm->nhistory) {
+                const char *h = tm->history[at % HISTORY];
                 for (; h[n] && n < max - 1; n++) {
                     dst[n] = h[n];
                     con_putc(h[n]);
@@ -246,47 +372,86 @@ static void run(const char *src)
     }
 }
 
-void shell(void)
+static void terminal(void *arg)
 {
-    static int booted;
+    Term *first = arg;
 
-    zc_init(kmalloc(ARENA), ARENA, kmalloc(ARENA), ARENA);
-    for (u64 i = 0; i < sizeof builtins / sizeof *builtins; i++)
-        zc_def(builtins[i].name, builtins[i].fn, builtins[i].nargs);
-    zc_guard(&break_flag, on_break, STACK_LIMIT, on_overflow);
-    fault_hook = on_fault;
-
+    cur->has_jb = 1;
     /* Interrupted programs and CPU exceptions come back here. */
-    if (__builtin_setjmp(prompt_jb))
-        booted = 1;
-
-    if (!booted) {
-        booted = 1;
-        run(boot_zc);
+    if (!__builtin_setjmp(cur->jb) && first->first) {
+        const char *src = first->first;
+        first->first = NULL;
+        run(src);
     }
 
     for (;;) {
+        Term *tm = cur->mem;
         int len = 0;
 
-        break_flag = 0;
+        cur->brk = 0;
         for (;;) {
             con_color(10, 0);
             kprintf(len ? "..> " : "Z> ");
             con_color(7, 0);
 
-            int room = (int)sizeof input - len - 2;
-            int n = room > 1 ? readline(input + len, room > LINE_MAX ? LINE_MAX : room) : -1;
+            int room = (int)sizeof tm->input - len - 2;
+            int n = room > 1 ? readline(tm, tm->input + len, room > LINE_MAX ? LINE_MAX : room) : -1;
+            if (room <= 1)
+                kprintf("Too long: the statement was dropped.\n");
             if (n < 0) {
                 len = 0;
                 break;
             }
             len += n;
-            input[len++] = '\n';
-            input[len] = 0;
-            if (complete(input))
+            tm->input[len++] = '\n';
+            tm->input[len] = 0;
+            if (complete(tm->input))
                 break;
         }
-        if (len)
-            run(input);
+        if (len) {
+            cur->prog = NULL;
+            run(tm->input);
+            cur->prog = NULL;
+        }
     }
+}
+
+/* A terminal's memory: its state, followed by a copy of what it runs first. */
+static Term *term_new(const char *src)
+{
+    u64 n = strlen(src) + 1;
+    Term *tm = kmalloc(sizeof *tm + n);
+    if (!tm)
+        return NULL;
+    tm->nhistory = 0;
+    tm->first = memcpy(tm + 1, src, n);
+    return tm;
+}
+
+void shell_open(const char *src)
+{
+    Term *tm = term_new(src);
+    Task *t = tm ? task_spawn(*src ? src : "Terminal", terminal, tm, 60, 30) : NULL;   /* fits any screen */
+    if (t)
+        t->mem = tm;
+    else
+        kfree(tm);
+}
+
+void shell_init(void)
+{
+    zc_init(kmalloc(ARENA), ARENA, kmalloc(ARENA), ARENA);
+    for (u64 i = 0; i < sizeof builtins / sizeof *builtins; i++)
+        zc_def(builtins[i].name, builtins[i].fn, builtins[i].nargs);
+    zc_guard(&attention, on_attention, &stack_limit, on_overflow);
+    fault_hook = on_fault;
+}
+
+/* The first terminal: the task that booted, running the startup script. */
+void shell_main(void)
+{
+    cur->mem = term_new(boot_zc);
+    terminal(cur->mem);
+    for (;;)
+        halt();
 }

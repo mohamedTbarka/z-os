@@ -26,7 +26,7 @@ _start:
 section .rodata
 global boot_zc
 boot_zc:
-    incbin "sys/boot.zc"
+    incbin "build/sys.zc"
     db 0
 
 section .note.GNU-stack noalloc noexec nowrite progbits

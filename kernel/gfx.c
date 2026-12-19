@@ -1,54 +1,154 @@
-/* 640x480 in 16 colours on a linear framebuffer, and the text console on top. */
+/* Drawing. Nothing here touches the display directly: everything is drawn
+ * into a buffer through a DC, and gfx_present copies the finished frame.
+ *
+ * The boot loader picks the video mode. On a large one the frame is smaller
+ * than the display by a whole factor, and each of its pixels is shown as a
+ * square of that many display pixels, so that text stays readable. */
 
 #include "k.h"
 
-#define W 640
-#define H 480
-#define COLS 80
-#define ROWS 60
 #define FONT ((const u8 *)0x500)        /* 8x8 ROM font copied by stage 2 */
 #define VBEINFO ((const u8 *)0x7400)
 
+#define ONES 0x0101010101010101UL
+
 static u8 *lfb;
 static u64 pitch;
-static int cx, cy;
-static u8 fg = 7, bg = 0;
+static int stale = 1;                   /* the display may not hold the last frame */
+static int zoom, depth;                 /* display pixels per frame pixel; bytes per display pixel */
+static u8 *line;                        /* one row of the display, being built */
+static u8 *shown;                       /* the frame that is on the display */
+static u32 rgb[256];
 
-static const u8 palette[16][3] = {
-    {0x00, 0x00, 0x00}, {0x00, 0x00, 0xAA}, {0x00, 0xAA, 0x00}, {0x00, 0xAA, 0xAA},
-    {0xAA, 0x00, 0x00}, {0xAA, 0x00, 0xAA}, {0xAA, 0x55, 0x00}, {0xAA, 0xAA, 0xAA},
-    {0x55, 0x55, 0x55}, {0x55, 0x55, 0xFF}, {0x55, 0xFF, 0x55}, {0x55, 0xFF, 0xFF},
-    {0xFF, 0x55, 0x55}, {0xFF, 0x55, 0xFF}, {0xFF, 0xFF, 0x55}, {0xFF, 0xFF, 0xFF},
+int screen_w, screen_h;
+static u64 row_mask[256];               /* a byte of 0xFF for each bit set, leftmost first */
+
+DC screen;
+
+/* 0-15 are the colours programs use, 16 and up belong to the window manager. */
+static const u8 palette[][3] = {
+    {0x14, 0x17, 0x1D}, {0x3B, 0x6F, 0xD4}, {0x3F, 0x9E, 0x5A}, {0x2F, 0x9A, 0xA8},
+    {0xC4, 0x4B, 0x4B}, {0xA2, 0x5F, 0xC0}, {0xC0, 0x8A, 0x3E}, {0xC5, 0xCA, 0xD3},
+    {0x5B, 0x63, 0x70}, {0x6E, 0xA3, 0xFF}, {0x7F, 0xD4, 0x8F}, {0x6F, 0xD3, 0xDF},
+    {0xF0, 0x7A, 0x7A}, {0xD0, 0x8D, 0xF0}, {0xF0, 0xD0, 0x70}, {0xF4, 0xF6, 0xFA},
+    {0x26, 0x2C, 0x38},                 /* 16 desktop */
+    {0x2F, 0x4F, 0x8F},                 /* 17 frame of the focused window */
+    {0x39, 0x41, 0x4F},                 /* 18 frame of the others */
+    {0x9A, 0xA3, 0xB2},                 /* 19 dimmed text */
+    {0x1B, 0x1F, 0x27},                 /* 20 top bar */
+    {0x00, 0x00, 0x00},                 /* 21 outline of the pointer */
 };
 
 void gfx_init(void)
 {
+    int width = *(const u16 *)(VBEINFO + 0x12), height = *(const u16 *)(VBEINFO + 0x14);
+
     pitch = *(const u16 *)(VBEINFO + 0x10);
     lfb = (u8 *)(u64) * (const u32 *)(VBEINFO + 0x28);
+    depth = VBEINFO[0x19] / 8;
+    zoom = (height + 240) / 540;        /* 1 up to 768 lines, 2 up to 1320, ... */
+    if (zoom < 1)
+        zoom = 1;
+    screen_w = width / zoom;
+    screen_h = height / zoom;
+    line = kmalloc((u64)width * depth);
+    shown = kmalloc(screen_w * screen_h);
+    memset(shown, CLEAR, screen_w * screen_h);      /* no row matches: show them all */
 
-    for (int i = 0; i < 16; i++) {
+    for (u64 i = 0; i < sizeof palette / sizeof *palette; i++) {
         outb(0x3C8, i);
         outb(0x3C9, palette[i][0] >> 2);
         outb(0x3C9, palette[i][1] >> 2);
         outb(0x3C9, palette[i][2] >> 2);
+        rgb[i] = palette[i][0] << 16 | palette[i][1] << 8 | palette[i][2];
     }
-    gfx_clear();
+
+    /* 32 to 247: six levels each of red, green and blue, for programs that
+       want more than sixteen colours. */
+    for (int i = 0; i < 216; i++) {
+        int r = i / 36 * 51, g = i / 6 % 6 * 51, b = i % 6 * 51;
+        outb(0x3C8, 32 + i);
+        outb(0x3C9, r >> 2);
+        outb(0x3C9, g >> 2);
+        outb(0x3C9, b >> 2);
+        rgb[32 + i] = r << 16 | g << 8 | b;
+    }
+
+    for (int v = 0; v < 256; v++)
+        for (int b = 0; b < 8; b++)
+            if (v & (0x80 >> b))
+                row_mask[v] |= 0xFFUL << (8 * b);
+
+    screen = (DC){kmalloc(screen_w * screen_h), 0, 0, 0, 0, screen_w, screen_h, NULL};
+    memset(screen.buf, 0, screen_w * screen_h);
+    gfx_present();
 }
 
-void gfx_clear(void)
+static int same(const u8 *a, const u8 *b, int n)
 {
-    for (int y = 0; y < H; y++)
-        memset(lfb + y * pitch, bg, W);
-    cx = cy = 0;
+    int i = 0;
+    for (; i + 8 <= n; i += 8)
+        if (*(const u64 *)(a + i) != *(const u64 *)(b + i))
+            return 0;
+    for (; i < n; i++)
+        if (a[i] != b[i])
+            return 0;
+    return 1;
 }
 
-void gfx_plot(i64 x, i64 y, i64 c)
+/* Forget what the display holds: the next gfx_present copies every row. */
+void gfx_refresh(void)
 {
-    if ((u64)x < W && (u64)y < H)
-        lfb[y * pitch + x] = c & 15;
+    memset(shown, CLEAR, screen_w * screen_h);
+    stale = 1;
 }
 
-void gfx_line(i64 x0, i64 y0, i64 x1, i64 y1, i64 c)
+void gfx_present(void)
+{
+    u64 bytes = (u64)screen_w * zoom * depth;
+    int all = stale;
+
+    stale = 0;
+
+    for (int y = 0; y < screen_h; y++) {
+        const u8 *src = screen.buf + y * screen_w;
+        const u8 *row = src;
+
+        /* Most rows are the same from one frame to the next: leave them. */
+        if (!all && same(src, shown + y * screen_w, screen_w))
+            continue;
+        memcpy(shown + y * screen_w, src, screen_w);
+
+        if (depth == 4) {
+            u32 *p = (u32 *)line;
+            for (int x = 0; x < screen_w; x++)
+                for (int i = 0; i < zoom; i++)
+                    *p++ = rgb[src[x]];
+            row = line;
+        } else if (zoom > 1) {
+            u8 *p = line;
+            for (int x = 0; x < screen_w; x++)
+                for (int i = 0; i < zoom; i++)
+                    *p++ = src[x];
+            row = line;
+        }
+        for (int i = 0; i < zoom; i++)
+            memcpy(lfb + (u64)(y * zoom + i) * pitch, row, bytes);
+    }
+}
+
+void gfx_plot(DC *dc, i64 x, i64 y, i64 c)
+{
+    x += dc->ox;
+    y += dc->oy;
+    if (x < dc->x0 || x >= dc->x1 || y < dc->y0 || y >= dc->y1)
+        return;
+    dc->buf[y * screen_w + x] = c;
+    if (dc->rows)
+        dc->rows[y] = 1;
+}
+
+void gfx_line(DC *dc, i64 x0, i64 y0, i64 x1, i64 y1, i64 c)
 {
     i64 dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
     i64 dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
@@ -57,7 +157,7 @@ void gfx_line(i64 x0, i64 y0, i64 x1, i64 y1, i64 c)
     if (dx > 100000 || dy < -100000)
         return;
     for (;;) {
-        gfx_plot(x0, y0, c);
+        gfx_plot(dc, x0, y0, c);
         if (x0 == x1 && y0 == y1)
             break;
         i64 e2 = 2 * err;
@@ -72,106 +172,95 @@ void gfx_line(i64 x0, i64 y0, i64 x1, i64 y1, i64 c)
     }
 }
 
-void gfx_rect(i64 x, i64 y, i64 w, i64 h, i64 c)
+void gfx_rect(DC *dc, i64 x, i64 y, i64 w, i64 h, i64 c)
 {
-    i64 x1 = x + w, y1 = y + h;
-    if (x < 0)
-        x = 0;
-    if (y < 0)
-        y = 0;
-    if (x1 > W)
-        x1 = W;
-    if (y1 > H)
-        y1 = H;
-    for (; y < y1; y++)
-        if (x < x1)
-            memset(lfb + y * pitch + x, c & 15, x1 - x);
+    if (w <= 0 || h <= 0 || w > 100000 || h > 100000)
+        return;
+    i64 x1 = x + dc->ox + w, y1 = y + dc->oy + h;
+    x += dc->ox;
+    y += dc->oy;
+    if (x < dc->x0)
+        x = dc->x0;
+    if (y < dc->y0)
+        y = dc->y0;
+    if (x1 > dc->x1)
+        x1 = dc->x1;
+    if (y1 > dc->y1)
+        y1 = dc->y1;
+    if (x >= x1)
+        return;
+    for (; y < y1; y++) {
+        memset(dc->buf + y * screen_w + x, c, x1 - x);
+        if (dc->rows)
+            dc->rows[y] = 1;
+    }
 }
 
-void gfx_circle(i64 x, i64 y, i64 r, i64 c)
+/* A filled triangle: for every row, from its leftmost edge to its rightmost. */
+void gfx_tri(DC *dc, i64 x0, i64 y0, i64 x1, i64 y1, i64 x2, i64 y2, i64 c)
+{
+    i64 t;
+    if (y1 < y0) { t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; }
+    if (y2 < y0) { t = x0; x0 = x2; x2 = t; t = y0; y0 = y2; y2 = t; }
+    if (y2 < y1) { t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
+    if (y2 - y0 > 100000 || x0 < -100000 || x0 > 100000 || x1 < -100000 || x1 > 100000 || x2 < -100000 || x2 > 100000)
+        return;
+    if (y0 == y2) {
+        i64 lo = x0 < x1 ? (x0 < x2 ? x0 : x2) : (x1 < x2 ? x1 : x2);
+        i64 hi = x0 > x1 ? (x0 > x2 ? x0 : x2) : (x1 > x2 ? x1 : x2);
+        gfx_rect(dc, lo, y0, hi - lo + 1, 1, c);
+        return;
+    }
+    i64 top = y0 + dc->oy < dc->y0 ? dc->y0 - dc->oy : y0;
+    i64 bottom = y2 + dc->oy >= dc->y1 ? dc->y1 - dc->oy - 1 : y2;
+    for (i64 y = top; y <= bottom; y++) {
+        /* Rounded to the nearest pixel, so neighbours that share an edge meet. */
+        i64 a = x0 + ((x2 - x0) * (y - y0) * 2 + (y2 - y0)) / (2 * (y2 - y0)), b;
+        if (y < y1 || y1 == y2)
+            b = y1 == y0 ? x1 : x0 + ((x1 - x0) * (y - y0) * 2 + (y1 - y0)) / (2 * (y1 - y0));
+        else
+            b = x1 + ((x2 - x1) * (y - y1) * 2 + (y2 - y1)) / (2 * (y2 - y1));
+        if (a > b) { t = a; a = b; b = t; }
+        gfx_rect(dc, a, y, b - a + 1, 1, c);
+    }
+}
+
+void gfx_circle(DC *dc, i64 x, i64 y, i64 r, i64 c)
 {
     if (r < 0 || r > 1000)
         return;
-    for (i64 dy = -r; dy <= r; dy++)
-        for (i64 dx = -r; dx <= r; dx++)
-            if (dx * dx + dy * dy <= r * r)
-                gfx_plot(x + dx, y + dy, c);
+    for (i64 dy = -r; dy <= r; dy++) {
+        i64 dx = 0;
+        while ((dx + 1) * (dx + 1) + dy * dy <= r * r)
+            dx++;
+        gfx_rect(dc, x - dx, y + dy, 2 * dx + 1, 1, c);
+    }
 }
 
-static void draw_cell(int col, int row, u8 ch)
+void gfx_char(DC *dc, i64 x, i64 y, int ch, int fg, int bg)
 {
     const u8 *glyph = FONT + (ch & 127) * 8;
-    u8 *p = lfb + row * 8 * pitch + col * 8;
-    for (int y = 0; y < 8; y++, p += pitch)
-        for (int x = 0; x < 8; x++)
-            p[x] = glyph[y] & (0x80 >> x) ? fg : bg;
-}
+    i64 px = x + dc->ox, py = y + dc->oy;
 
-static void newline(void)
-{
-    cx = 0;
-    if (++cy < ROWS)
+    if (px >= dc->x0 && px + CELL <= dc->x1 && py >= dc->y0 && py + CELL <= dc->y1 && bg >= 0) {
+        /* Fully visible: a row of the glyph is eight pixels, written at once. */
+        u8 *p = dc->buf + py * screen_w + px;
+        u64 ink = (u8)fg * ONES, paper = (u8)bg * ONES;
+        for (int r = 0; r < 8; r++, p += screen_w)
+            *(u64 *)p = (ink & row_mask[glyph[r]]) | (paper & ~row_mask[glyph[r]]);
         return;
-    cy = ROWS - 1;
-    memmove(lfb, lfb + 8 * pitch, (H - 8) * pitch);
-    for (int y = H - 8; y < H; y++)
-        memset(lfb + y * pitch, bg, W);
-}
-
-void con_putc(char c)
-{
-    switch (c) {
-    case '\n':
-        serial_putc('\r');
-        serial_putc('\n');
-        newline();
-        return;
-    case '\r':
-        serial_putc('\r');
-        cx = 0;
-        return;
-    case '\b':
-        if (cx > 0) {
-            cx--;
-        } else if (cy > 0) {
-            cy--;
-            cx = COLS - 1;
-        } else {
-            return;
+    }
+    for (int r = 0; r < 8; r++)
+        for (int b = 0; b < 8; b++) {
+            if (glyph[r] & (0x80 >> b))
+                gfx_plot(dc, x + b, y + r, fg);
+            else if (bg >= 0)
+                gfx_plot(dc, x + b, y + r, bg);
         }
-        serial_putc('\b');
-        serial_putc(' ');
-        serial_putc('\b');
-        draw_cell(cx, cy, ' ');
-        return;
-    case '\t':
-        do
-            con_putc(' ');
-        while (cx & 3);
-        return;
-    }
-    serial_putc(c);
-    draw_cell(cx, cy, c);
-    if (++cx >= COLS)
-        newline();
 }
 
-void con_color(i64 f, i64 b)
+void gfx_text(DC *dc, i64 x, i64 y, const char *s, int fg)
 {
-    fg = f & 15;
-    bg = b & 15;
-}
-
-void con_goto(i64 col, i64 row)
-{
-    if (col >= 0 && col < COLS && row >= 0 && row < ROWS) {
-        cx = col;
-        cy = row;
-    }
-}
-
-void con_cursor(int on)
-{
-    for (int y = 6; y < 8; y++)
-        memset(lfb + (cy * 8 + y) * pitch + cx * 8, on ? fg : bg, 8);
+    for (; *s; s++, x += CELL)
+        gfx_char(dc, x, y, *s, fg, -1);
 }

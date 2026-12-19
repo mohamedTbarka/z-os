@@ -4,7 +4,7 @@
 ;   0x0500  the BIOS 8x8 font, 128 glyphs
 ;   0x1000  page tables (identity map of the first 4 GiB, 2 MiB pages)
 ;   0x7000  memory map: dword count, then 24-byte E820 entries from 0x7008
-;   0x7400  VBE mode information block for the 640x480 8-bit mode
+;   0x7400  VBE mode information block for the video mode that was set
 
 bits 16
 org 0x7E00
@@ -15,6 +15,7 @@ PDPT     equ 0x2000
 PD       equ 0x3000
 MEMMAP   equ 0x7000
 VBEINFO  equ 0x7400
+VBECTL   equ 0x7600                     ; scratch: VBE controller information
 KERNEL   equ 0x10000
 STACK    equ 0x200000
 
@@ -68,15 +69,73 @@ stage2:
     pop es
     pop ds
 
-    ; --- 640x480, 8 bits per pixel, linear framebuffer ---
+    ; --- video mode: the largest one with a linear framebuffer, 8 or 32
+    ; bits per pixel, that is no larger than RES_W x RES_H ---
+    mov dword [VBECTL], 'VBE2'
+    mov ax, 0x4F00
+    mov di, VBECTL
+    int 0x10
+    cmp ax, 0x004F
+    jne vbe_fail
+    mov si, [VBECTL + 14]               ; far pointer to the list of modes
+    mov fs, [VBECTL + 16]
+.mode:
+    mov cx, [fs:si]
+    add si, 2
+    cmp cx, 0xFFFF
+    je .chosen
+    push si
+    push fs
+    push cx
     mov ax, 0x4F01
-    mov cx, 0x0101
+    mov di, VBEINFO
+    int 0x10
+    pop cx
+    pop fs
+    pop si
+    cmp ax, 0x004F
+    jne .mode
+    mov ax, [VBEINFO]
+    and ax, 0x0091                      ; usable, graphics, linear framebuffer
+    cmp ax, 0x0091
+    jne .mode
+    mov bl, [VBEINFO + 0x19]            ; bits per pixel
+    cmp bl, 8
+    je .depth_ok
+    cmp bl, 32
+    jne .mode
+.depth_ok:
+    movzx eax, word [VBEINFO + 0x12]    ; width
+    movzx edx, word [VBEINFO + 0x14]    ; height
+    cmp ax, RES_W
+    ja .mode
+    cmp dx, RES_H
+    ja .mode
+    cmp ax, 640
+    jb .mode
+    cmp dx, 480
+    jb .mode
+    imul eax, edx
+    shl eax, 1                          ; at the same size, 8 bits wins: it is faster
+    cmp bl, 8
+    jne .compare
+    inc eax
+.compare:
+    cmp eax, [best_score]
+    jbe .mode
+    mov [best_score], eax
+    mov [best_mode], cx
+    jmp .mode
+.chosen:
+    mov cx, [best_mode]
+    mov ax, 0x4F01
     mov di, VBEINFO
     int 0x10
     cmp ax, 0x004F
     jne vbe_fail
+    mov bx, [best_mode]
+    or bx, 0x4000                       ; with the linear framebuffer
     mov ax, 0x4F02
-    mov bx, 0x4101
     int 0x10
     cmp ax, 0x004F
     jne vbe_fail
@@ -157,6 +216,9 @@ lm:
     mov rsp, STACK
     mov rax, KERNEL
     jmp rax
+
+best_score: dd 0
+best_mode:  dw 0x0101                   ; 640x480, 8 bits, if nothing better is found
 
 align 8
 gdt:
