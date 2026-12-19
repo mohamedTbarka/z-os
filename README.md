@@ -188,6 +188,9 @@ virtual machine". Then, on the Linux machine (in the group `dialout`):
 
     tools/zsend.py /dev/ttyS0 sys/lila.zc
     tools/zsend.py /dev/ttyS0 -e 'Lila;'
+    tools/zsend.py /dev/ttyS0 --get hello hello.zc   # a file made with Edit
+    tools/zsend.py /dev/ttyS0 --put hello hello.zc   # and back, after a reboot
+    tools/zsend.py /dev/ttyS0 --keep ~/zfiles        # keep what Bouderbala carries
 
 A terminal must be the window in front in Z. Lines go one at a time, each
 waiting for the prompt, and sending stops at the first error with the
