@@ -192,6 +192,7 @@ void task_reap(void)
         kfree(t->mem);
         kfree(t->layer);
         kfree(t->cells);
+        kfree(t->hist);
         kfree(t);
     }
 }
@@ -206,16 +207,25 @@ void input_mark(void)
     jitter = (jitter << 7 | jitter >> 57) ^ rdtsc();
 }
 
+void key_post_to(Task *t, u8 c)
+{
+    if (t && (t->khead + 1) % sizeof t->keys != t->ktail) {
+        t->keys[t->khead] = c;
+        t->khead = (t->khead + 1) % sizeof t->keys;
+    }
+}
+
 void key_post(u8 c)
 {
     Task *t = focus;
     input_mark();
     if (wm_veiled)                      /* the key only lifts the veil */
         return;
-    if (t && (t->khead + 1) % sizeof t->keys != t->ktail) {
-        t->keys[t->khead] = c;
-        t->khead = (t->khead + 1) % sizeof t->keys;
+    if (t && t->back) {                 /* typing brings the window back to the bottom */
+        t->back = 0;
+        wm_dirty = 1;
     }
+    key_post_to(t, c);
 }
 
 void key_break(void)
@@ -271,6 +281,36 @@ void con_clear(Task *t)
     for (int i = 0; t->cells && i < max_rows * max_cols; i++)
         t->cells[i] = ' ' | t->fg << 8 | t->bg << 12;
     t->cx = t->cy = 0;
+    t->back = 0;
+}
+
+/* ---- the scrollback: rows that went off the top, to scroll back to ---- */
+
+static int kept(Task *t) { return t->nhist < SCROLLBACK ? (int)t->nhist : SCROLLBACK; }
+
+void con_keep(Task *t, int row)
+{
+    if (!t->hist && !(t->hist = kmalloc((u64)SCROLLBACK * max_cols * sizeof *t->hist)))
+        return;
+    memcpy(t->hist + t->nhist % SCROLLBACK * max_cols, CELLS(t, row), max_cols * sizeof *t->hist);
+    t->nhist++;
+    if (t->back && t->back < kept(t))   /* what is being read stays in place */
+        t->back++;
+}
+
+const u16 *con_row(Task *t, int row)
+{
+    int i = row - t->back;
+    if (i >= 0 || !t->hist)
+        return CELLS(t, i < 0 ? 0 : i);
+    return t->hist + (t->nhist + i) % SCROLLBACK * max_cols;
+}
+
+void con_scroll(Task *t, int rows)
+{
+    int b = t->back + rows;
+    t->back = b < 0 ? 0 : b > kept(t) ? kept(t) : b;
+    wm_dirty = 1;
 }
 
 static void newline(Task *t)
@@ -279,6 +319,7 @@ static void newline(Task *t)
     if (++t->cy < t->rows)
         return;
     t->cy = t->rows - 1;
+    con_keep(t, 0);
     memmove(t->cells, CELLS(t, 1), (t->rows - 1) * max_cols * sizeof *t->cells);
     for (int c = 0; c < max_cols; c++)
         CELLS(t, t->cy)[c] = ' ' | t->fg << 8 | t->bg << 12;

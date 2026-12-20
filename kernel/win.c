@@ -206,6 +206,8 @@ static void resize(Task *t, int cols, int rows)
     /* Keep the line being typed in view. */
     if (t->cy >= rows) {
         int up = t->cy - rows + 1;
+        for (int r = 0; r < up; r++)
+            con_keep(t, r);
         memmove(t->cells, CELLS(t, up), (max_rows - up) * max_cols * sizeof *t->cells);
         t->cy -= up;
     }
@@ -268,9 +270,20 @@ static void pointer(void)
 
     __asm__ volatile("cli");
     u8 pressed = mouse_pressed, twice = mouse_double;
+    int wheel = mouse_wheel;
     mouse_pressed = 0;
     mouse_double = 0;
+    mouse_wheel = 0;
     __asm__ volatile("sti");
+
+    /* The wheel scrolls the window under the pointer, three rows a notch. A
+     * program that draws its own window (Azima, Edit) gets Up and Down. */
+    Task *under = wheel ? window_at(x, y) : NULL;
+    if (under && OWN_VIEW(under))
+        for (int i = 0; i < 3 * (wheel < 0 ? -wheel : wheel) && i < 30; i++)
+            key_post_to(under, wheel < 0 ? KEY_UP : KEY_DOWN);
+    else if (under)
+        con_scroll(under, -3 * wheel);
 
     if (pressed & 1) {
         Task *t = window_at(x, y);
@@ -343,25 +356,33 @@ static void window(Task *t)
     int ink = on ? 15 : C_DIM;
 
     gfx_rect(&screen, t->x - EDGE, t->y - TITLE, w + 2 * EDGE, h + TITLE + EDGE, on ? C_FRAME : C_FRAME_OFF);
-    for (int i = 0; t->title[i] && i < t->cols - 3; i++)
+
+    /* Scrolled back: how far, on the right of the title. */
+    char up[24] = "";
+    if (t->back)
+        ksnprintf(up, sizeof up, "%d up", (i64)t->back);
+    int room = t->cols - 3 - (t->back ? (int)strlen(up) + 1 : 0);
+    for (int i = 0; t->title[i] && i < room; i++)
         gfx_char(&screen, t->x + 2 + i * CELL, t->y - TITLE + 2, t->title[i], ink, -1);
+    if (t->back && room > 0)
+        gfx_text(&screen, t->x + w - (2 + strlen(up)) * CELL, t->y - TITLE + 2, up, 14);
     gfx_char(&screen, t->x + w - CELL, t->y - TITLE + 2, 'x', ink, -1);
 
     for (int r = 0; r < t->rows; r++)
         for (int c = 0; c < t->cols; c++) {
-            u16 v = CELLS(t, r)[c];
+            u16 v = con_row(t, r)[c];
             gfx_char(&screen, t->x + c * CELL, t->y + r * CELL, v & 0xFF, v >> 8 & 15, v >> 12);
         }
     if (t->layer) {
         layer_show(t);
         for (int r = 0; r < t->rows; r++)           /* keep the text readable on top of it */
             for (int c = 0; c < t->cols; c++) {
-                u16 v = CELLS(t, r)[c];
+                u16 v = con_row(t, r)[c];
                 if ((v & 0xFF) != ' ')
                     gfx_char(&screen, t->x + c * CELL, t->y + r * CELL, v & 0xFF, v >> 8 & 15, -1);
             }
     }
-    if (t->cursor && on && ticks / 500 % 2 == 0)
+    if (t->cursor && on && !t->back && ticks / 500 % 2 == 0)
         gfx_rect(&screen, t->x + t->cx * CELL, t->y + t->cy * CELL + 6, CELL, 2, t->fg);
 
     /* The corner to pull on to resize. */

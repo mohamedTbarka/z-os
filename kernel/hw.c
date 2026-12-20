@@ -7,6 +7,8 @@ volatile u8 attention;
 volatile u8 hotkey;
 volatile i64 mouse_x, mouse_y;
 volatile u8 mouse_buttons, mouse_pressed, mouse_double;
+volatile int mouse_wheel;
+static int wheel_mouse;                 /* it sends a fourth byte, for the wheel */
 void (*fault_hook)(void);
 char fault_text[64];
 
@@ -217,6 +219,8 @@ static void scancode(u8 sc)
             key_post(KEY_HOME);
         else if (down && sc == 0x4F)
             key_post(KEY_END);
+        else if (down && (sc == 0x49 || sc == 0x51) && shift && focus && !OWN_VIEW(focus) && !wm_veiled)
+            con_scroll(focus, (sc == 0x49 ? 1 : -1) * (focus->rows - 1));      /* Shift+PgUp, PgDn */
         else if (down && sc == 0x49)
             key_post(KEY_PGUP);
         else if (down && sc == 0x51)
@@ -273,7 +277,8 @@ static void scancode(u8 sc)
         key_post(c);
 }
 
-/* ---- mouse (PS/2): three-byte packets of buttons and movement ---- */
+/* ---- mouse (PS/2): packets of buttons and movement, three bytes, or four
+ * with the wheel ---- */
 
 static void ps2_wait_write(void)
 {
@@ -309,12 +314,24 @@ static void mouse_init(void)
     ps2_wait_write();
     outb(0x60, config);
     mouse_command(0xF6);                /* defaults */
+    /* The knock that wakes the wheel: these three sample rates in a row, then
+     * a mouse that has one says it is of type 3 (or 4, with more buttons). */
+    static const u8 knock[] = {200, 100, 80};
+    for (int i = 0; i < 3; i++) {
+        mouse_command(0xF3);
+        mouse_command(knock[i]);
+    }
+    mouse_command(0xF2);                /* which type are you? */
+    u8 type = ps2_read();
+    wheel_mouse = type == 3 || type == 4;
+    mouse_command(0xF3);                /* back to the usual rate */
+    mouse_command(100);
     mouse_command(0xF4);                /* start reporting */
 }
 
 static void mouse_byte(u8 b)
 {
-    static u8 packet[3];
+    static u8 packet[4];
     static int n;
     static u64 last;
 
@@ -324,9 +341,17 @@ static void mouse_byte(u8 b)
     if (n == 0 && !(b & 0x08))          /* not the start of a packet */
         return;
     packet[n++] = b;
-    if (n < 3)
+    if (n < 3 + wheel_mouse)
         return;
     n = 0;
+    if (wheel_mouse) {
+        int z = packet[3] & 0x0F;       /* four bits, signed */
+        if (z) {
+            mouse_wheel += z & 8 ? z - 16 : z;
+            input_mark();
+            wm_dirty = 1;
+        }
+    }
     if (packet[0] & 0xC0)               /* the movement overflowed */
         return;
 

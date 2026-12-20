@@ -227,6 +227,11 @@ down the path. At the cave the first revealed verses appear, and Enter opens
 `Ask`.
 
 The keyboard starts in AZERTY; `KbdUs;` switches to QWERTY, `KbdFr;` back.
+
+A terminal keeps the last 1000 lines that went off its top: the mouse wheel
+or Shift+PgUp and Shift+PgDn scroll back through them, the title says how
+far, and any key brings it back down. Over a program that draws its own
+window, such as Azima, the wheel is Up and Down.
 Ctrl+C stops the program running in the focused window. `Shutdown;` turns the
 machine off, `Reboot;` restarts it.
 

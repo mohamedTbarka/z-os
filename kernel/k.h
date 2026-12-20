@@ -111,6 +111,9 @@ typedef struct Task {
     int x, y;                       /* top left pixel of the text area */
     int cols, rows;                 /* 0: no window */
     u16 *cells;                     /* max_rows x max_cols: character | fg << 8 | bg << 12 */
+    u16 *hist;                      /* SCROLLBACK rows of max_cols that went off the top, or NULL */
+    u32 nhist;                      /* how many rows ever went there; the last is at (nhist - 1) % SCROLLBACK */
+    int back;                       /* how many rows up the window is scrolled: 0 at the bottom */
     int cx, cy;
     u8 fg, bg, cursor;
     u8 daemon, colour;              /* a background task, and its colour in the top bar */
@@ -126,6 +129,15 @@ typedef struct Task {
 } Task;
 
 #define CELLS(t, row) ((t)->cells + (row) * max_cols)
+#define SCROLLBACK 1000
+/* A program draws the window itself (Cell, DrawIt): the wheel and Shift+PgUp
+ * go to it as keys, not to the scrollback. */
+#define OWN_VIEW(t) ((t)->gridded || (t)->draw)
+
+const u16 *con_row(Task *t, int row);   /* the row seen at `row`, scrolled back or not */
+void con_keep(Task *t, int row);        /* a row goes off the top: into the scrollback */
+void con_scroll(Task *t, int rows);     /* scroll back by rows (up), or forward if negative */
+void key_post_to(Task *t, u8 c);
 
 extern Task *cur;                   /* the task that is running */
 extern u64 stack_limit;             /* lowest stack address it may use */
@@ -193,6 +205,7 @@ extern volatile u8 hotkey;          /* scancode of the last F2-F4 pressed */
 extern volatile i64 mouse_x, mouse_y;
 extern volatile u8 mouse_buttons;   /* 1 left, 2 right, 4 middle */
 extern volatile u8 mouse_pressed;   /* buttons pressed since last cleared */
+extern volatile int mouse_wheel;    /* notches turned since last cleared: below 0 away from you */
 extern volatile u8 mouse_double;    /* the left button pressed twice, quickly, since last cleared */
 extern void (*fault_hook)(void);    /* where a CPU exception resumes */
 extern char fault_text[64];         /* what the last one was */
