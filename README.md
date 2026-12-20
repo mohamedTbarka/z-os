@@ -27,6 +27,13 @@ From 840 lines up, each pixel Z draws covers a square of 2x2 or more on the
 display, so that the 8x8 characters stay readable: on 1920x1080, programs
 see a screen of 960x540.
 
+In VMware the screen follows the window: Z drives the VMware display
+adapter (SVGA II) and answers the host as the VMware Tools would, so that
+when the window changes size, so does the screen, and the windows on it
+shrink or move to stay in view.
+`Resolution(1280, 720);` sets a size by hand; elsewhere it returns 0 and
+the screen keeps the mode it booted in.
+
 At the prompt:
 
     Help;

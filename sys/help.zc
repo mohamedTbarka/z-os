@@ -52,6 +52,7 @@ U0 Programs()
   "  Mlouk;     the daemons, after the spirits of the lila\n";
   "  Khzana;    your files on the hard disk. Disks; Format(1);\n";
   "  Top;       what is running, and how much\n";
+  "  Resolution(1280, 720);  the screen's size, in VMware\n";
   "  Drift;     Z en force\n";
   "  Jelbana;   POKER JELBANA flies past, with the Doppler effect\n";
   "  Mandel;  Lines;  Bounce;  Paint;  Tune;  \"%%d\\n\", Fib(20);\n\n";

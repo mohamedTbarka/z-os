@@ -22,16 +22,16 @@ void tex_init(void)
 
 Tex *tex_new(i64 w, i64 h)
 {
-    if (w < 1 || h < 1 || w > screen_w || w > 512 || h > 512)
+    if (w < 1 || h < 1 || w > screen_s || w > 512 || h > 512)
         return NULL;
     Tex *t = kmalloc(sizeof *t);
-    u8 *buf = kmalloc((u64)screen_w * h);
+    u8 *buf = kmalloc((u64)screen_s * h);
     if (!t || !buf) {
         kfree(t);
         kfree(buf);
         return NULL;
     }
-    memset(buf, CLEAR, (u64)screen_w * h);
+    memset(buf, CLEAR, (u64)screen_s * h);
     *t = (Tex){{buf, 0, 0, 0, 0, w, h, NULL}, w, h};
     return t;
 }
@@ -67,11 +67,11 @@ void tex_strip(DC *dc, const Tex *t, i64 u, i64 x, i64 y, i64 height, i64 width)
     const u8 *src = t->dc.buf + u, *shade = dim[level];
     u64 step = ((u64)t->h << 32) / height, v = (u64)(y0 - top) * step;
     for (i64 py = y0; py < y1; py++, v += step) {
-        u8 c = src[(v >> 32) * screen_w];
+        u8 c = src[(v >> 32) * screen_s];
         if (c == CLEAR)
             continue;
         c = shade[c];
-        u8 *p = dc->buf + py * screen_w + x0;
+        u8 *p = dc->buf + py * screen_s + x0;
         for (i64 i = x0; i < x1; i++)
             *p++ = c;
         if (dc->rows)
@@ -101,10 +101,10 @@ void tex_floor(DC *dc, const Tex *t, const i64 *p, i64 horizon)
         i64 fx = px + ((dx - plx) * dist >> 16), fy = py + ((dy - ply) * dist >> 16);
         i64 sx = (2 * plx * dist >> 16) / w, sy = (2 * ply * dist >> 16) / w;
         const u8 *shade = dim[dist > 9 * 65536 ? 3 : dist > 6 * 65536 ? 2 : dist > 3 * 65536 ? 1 : 0];
-        u8 *out = dc->buf + y * screen_w + dc->x0;
+        u8 *out = dc->buf + y * screen_s + dc->x0;
         for (i64 i = 0; i < w; i++, fx += sx, fy += sy) {
             u64 tu = ((u64)(fx * rep) & 0xFFFF) * t->w >> 16, tv = ((u64)(fy * rep) & 0xFFFF) * t->h >> 16;
-            u8 c = t->dc.buf[tv * screen_w + tu];
+            u8 c = t->dc.buf[tv * screen_s + tu];
             if (c != CLEAR)
                 out[i] = shade[c];
         }

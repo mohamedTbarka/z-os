@@ -67,12 +67,15 @@ Task *wm_target(void)
     return wm_drawing ? wm_drawing : cur;
 }
 
-/* A layer is as large as the screen, so that a window can be resized freely,
- * and is followed by one byte per row that tells whether the row is in use. */
+/* A layer is as large as the largest screen, so that a window can be resized
+ * freely, and is followed by one byte per row that tells whether the row is
+ * in use. */
+#define LAYER (screen_s * screen_cap_h)
+
 static void layer_reset(Task *t)
 {
-    memset(t->layer, CLEAR, screen_w * screen_h);
-    memset(t->layer + screen_w * screen_h, 0, screen_h);
+    memset(t->layer, CLEAR, LAYER);
+    memset(t->layer + LAYER, 0, screen_cap_h);
 }
 
 DC *wm_dc(void)
@@ -82,7 +85,7 @@ DC *wm_dc(void)
 
     Task *t = cur;
     if (!t->layer && t->cols) {
-        t->layer = kmalloc(screen_w * screen_h + screen_h);
+        t->layer = kmalloc(LAYER + screen_cap_h);
         if (t->layer)
             layer_reset(t);
     }
@@ -90,7 +93,7 @@ DC *wm_dc(void)
     if (t->layer) {
         layer_dc.x1 = t->cols * CELL;
         layer_dc.y1 = t->rows * CELL;
-        layer_dc.rows = t->layer + screen_w * screen_h;
+        layer_dc.rows = t->layer + LAYER;
     }
     wm_dirty = 1;
     return &layer_dc;
@@ -108,15 +111,15 @@ void wm_clear(void)
 /* Copy the pixels of a layer that are not CLEAR into the frame. */
 static void layer_show(Task *t)
 {
-    const u8 *rows = t->layer + screen_w * screen_h;
+    const u8 *rows = t->layer + LAYER;
     int a = clampi(-t->x, 0, t->cols * CELL), b = clampi(screen_w - t->x, 0, t->cols * CELL);
 
     for (int y = 0; y < t->rows * CELL; y++) {
         int sy = t->y + y;
         if (!rows[y] || sy < 0 || sy >= screen_h)
             continue;
-        const u8 *src = t->layer + y * screen_w;
-        u8 *dst = screen.buf + sy * screen_w + t->x;
+        const u8 *src = t->layer + y * screen_s;
+        u8 *dst = screen.buf + sy * screen_s + t->x;
         int x = a;
 
         /* Eight pixels at a time: `drawn` gets 0xFF in each byte that is not CLEAR. */
@@ -189,10 +192,14 @@ static void move(Task *t, int x, int y)
     wm_dirty = 1;
 }
 
+/* The most a window may have and still be seen whole. */
+static int fit_cols(void) { return clampi((screen_w - 2 * EDGE) / CELL, MIN_COLS, max_cols); }
+static int fit_rows(void) { return clampi((screen_h - BAR - TITLE - EDGE) / CELL, MIN_ROWS, max_rows); }
+
 static void resize(Task *t, int cols, int rows)
 {
-    cols = clampi(cols, MIN_COLS, max_cols);
-    rows = clampi(rows, MIN_ROWS, max_rows);
+    cols = clampi(cols, MIN_COLS, fit_cols());
+    rows = clampi(rows, MIN_ROWS, fit_rows());
     if (cols == t->cols && rows == t->rows)
         return;
 
@@ -206,6 +213,23 @@ static void resize(Task *t, int cols, int rows)
         t->cx = cols - 1;
     t->cols = cols;
     t->rows = rows;
+    wm_dirty = 1;
+}
+
+/* The screen changed size: every window shrinks to fit in it if it must, and
+ * comes back into view if it is out. */
+static void fit(void)
+{
+    for (int i = 0; i < norder; i++) {
+        Task *t = order[i];
+        if (t->cols > fit_cols() || t->rows > fit_rows())
+            resize(t, t->cols, t->rows);
+        int w = t->cols * CELL, h = t->rows * CELL;
+        t->x = clampi(t->x, EDGE, screen_w - w - EDGE);
+        t->y = clampi(t->y, BAR + TITLE, screen_h - h - EDGE);
+    }
+    mouse_x = clampi(mouse_x, 0, screen_w - 1);
+    mouse_y = clampi(mouse_y, 0, screen_h - 1);
     wm_dirty = 1;
 }
 
@@ -527,6 +551,14 @@ static void manager(void *arg)
 
     for (;;) {
         u64 start = ticks;
+        i64 w, h;
+        if (vmware_poll(&w, &h))            /* the host's window changed size */
+            gfx_resize(w, h);
+        __asm__ volatile("cli");
+        int changed = gfx_apply();
+        if (changed)
+            fit();
+        __asm__ volatile("sti");
         pointer();
         keys();
         task_reap();

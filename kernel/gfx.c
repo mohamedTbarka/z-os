@@ -3,7 +3,11 @@
  *
  * The boot loader picks the video mode. On a large one the frame is smaller
  * than the display by a whole factor, and each of its pixels is shown as a
- * square of that many display pixels, so that text stays readable. */
+ * square of that many display pixels, so that text stays readable.
+ *
+ * Under VMware the display can change size later, to fit the window it is
+ * shown in: then every buffer is made for the largest frame, CAP_W x CAP_H,
+ * and only screen_w and screen_h change. */
 
 #include "k.h"
 
@@ -11,16 +15,23 @@
 #define VBEINFO ((const u8 *)0x7400)
 
 #define ONES 0x0101010101010101UL
+#define CAP_W 1920                      /* the largest frame, when the display can change */
+#define CAP_H 1080
+#define DISPLAY_MAX 4096                /* the widest display taken */
 
 static u8 *lfb;
 static u64 pitch;
 static int stale = 1;                   /* the display may not hold the last frame */
 static int zoom, depth;                 /* display pixels per frame pixel; bytes per display pixel */
+static int disp_w, disp_h;              /* the display, in its own pixels */
+static int resizable;
 static u8 *line;                        /* one row of the display, being built */
 static u8 *shown;                       /* the frame that is on the display */
 static u32 rgb[256];
 
 int screen_w, screen_h;
+int screen_s, screen_cap_h;             /* bytes from one row of a buffer to the next; rows in one */
+static i64 want_w, want_h;              /* a display size asked for, done by the next frame */
 static u64 row_mask[256];               /* a byte of 0xFF for each bit set, leftmost first */
 
 DC screen;
@@ -39,6 +50,19 @@ static const u8 palette[][3] = {
     {0x00, 0x00, 0x00},                 /* 21 outline of the pointer */
 };
 
+/* About 540 rows of frame, whatever the display: 1 display pixel per frame
+ * pixel up to 839 lines, 2 up to 1379, ...; more if the frame would not fit
+ * in the buffers. */
+static int zoom_for(int w, int h)
+{
+    int z = (h + 240) / 540;
+    if (z < 1)
+        z = 1;
+    while (w / z > CAP_W || h / z > CAP_H)
+        z++;
+    return z;
+}
+
 void gfx_init(void)
 {
     int width = *(const u16 *)(VBEINFO + 0x12), height = *(const u16 *)(VBEINFO + 0x14);
@@ -46,14 +70,17 @@ void gfx_init(void)
     pitch = *(const u16 *)(VBEINFO + 0x10);
     lfb = (u8 *)(u64) * (const u32 *)(VBEINFO + 0x28);
     depth = VBEINFO[0x19] / 8;
-    zoom = (height + 240) / 540;        /* 1 up to 768 lines, 2 up to 1320, ... */
-    if (zoom < 1)
-        zoom = 1;
+    disp_w = width;
+    disp_h = height;
+    zoom = zoom_for(width, height);
     screen_w = width / zoom;
     screen_h = height / zoom;
-    line = kmalloc((u64)width * depth);
-    shown = kmalloc(screen_w * screen_h);
-    memset(shown, CLEAR, screen_w * screen_h);      /* no row matches: show them all */
+    resizable = svga_init();
+    screen_s = resizable ? CAP_W : screen_w;
+    screen_cap_h = resizable ? CAP_H : screen_h;
+    line = kmalloc((u64)(resizable && width < DISPLAY_MAX ? DISPLAY_MAX : width) * 4);
+    shown = kmalloc(screen_s * screen_cap_h);
+    memset(shown, CLEAR, screen_s * screen_cap_h);  /* no row matches: show them all */
 
     for (u64 i = 0; i < sizeof palette / sizeof *palette; i++) {
         outb(0x3C8, i);
@@ -79,9 +106,49 @@ void gfx_init(void)
             if (v & (0x80 >> b))
                 row_mask[v] |= 0xFFUL << (8 * b);
 
-    screen = (DC){kmalloc(screen_w * screen_h), 0, 0, 0, 0, screen_w, screen_h, NULL};
-    memset(screen.buf, 0, screen_w * screen_h);
+    screen = (DC){kmalloc(screen_s * screen_cap_h), 0, 0, 0, 0, screen_w, screen_h, NULL};
+    memset(screen.buf, 0, screen_s * screen_cap_h);
     gfx_present();
+}
+
+/* Ask for the display to be w x h of its own pixels; done by gfx_apply.
+ * Returns 0 if the display cannot change size. */
+int gfx_resize(i64 w, i64 h)
+{
+    if (!resizable)
+        return 0;
+    /* A width of whole groups of 8 pixels: some adapters show other rows askew. */
+    want_w = (w < 640 ? 640 : w > DISPLAY_MAX ? DISPLAY_MAX : w) & ~7L;
+    want_h = h < 480 ? 480 : h > DISPLAY_MAX ? DISPLAY_MAX : h;
+    return 1;
+}
+
+/* Called between two frames. Returns 1 if the frame changed size. */
+int gfx_apply(void)
+{
+    i64 w = want_w, h = want_h;
+    want_w = want_h = 0;
+    if (!w || (w == disp_w && h == disp_h))
+        return 0;
+    u8 *fb;
+    u64 p;
+    if (!svga_mode(w, h, &fb, &p))
+        return 0;
+    lfb = fb;
+    pitch = p;
+    depth = 4;
+    disp_w = w;
+    disp_h = h;
+    zoom = zoom_for(w, h);
+    screen_w = w / zoom;
+    screen_h = h / zoom;
+    screen.x1 = screen_w;
+    screen.y1 = screen_h;
+    for (int y = 0; y < h; y++)         /* the edges a whole number of zoom leaves out */
+        memset(lfb + (u64)y * pitch, 0, (u64)w * 4);
+    svga_update(0, 0, w, h);
+    gfx_refresh();
+    return 1;
 }
 
 static int same(const u8 *a, const u8 *b, int n)
@@ -99,25 +166,28 @@ static int same(const u8 *a, const u8 *b, int n)
 /* Forget what the display holds: the next gfx_present copies every row. */
 void gfx_refresh(void)
 {
-    memset(shown, CLEAR, screen_w * screen_h);
+    memset(shown, CLEAR, screen_s * screen_cap_h);
     stale = 1;
 }
 
 void gfx_present(void)
 {
     u64 bytes = (u64)screen_w * zoom * depth;
-    int all = stale;
+    int all = stale, first = -1, last = -1;
 
     stale = 0;
 
     for (int y = 0; y < screen_h; y++) {
-        const u8 *src = screen.buf + y * screen_w;
+        const u8 *src = screen.buf + y * screen_s;
         const u8 *row = src;
 
         /* Most rows are the same from one frame to the next: leave them. */
-        if (!all && same(src, shown + y * screen_w, screen_w))
+        if (!all && same(src, shown + y * screen_s, screen_w))
             continue;
-        memcpy(shown + y * screen_w, src, screen_w);
+        memcpy(shown + y * screen_s, src, screen_w);
+        if (first < 0)
+            first = y;
+        last = y;
 
         if (depth == 4) {
             u32 *p = (u32 *)line;
@@ -135,6 +205,8 @@ void gfx_present(void)
         for (int i = 0; i < zoom; i++)
             memcpy(lfb + (u64)(y * zoom + i) * pitch, row, bytes);
     }
+    if (first >= 0)
+        svga_update(0, first * zoom, screen_w * zoom, (last - first + 1) * zoom);
 }
 
 void gfx_plot(DC *dc, i64 x, i64 y, i64 c)
@@ -143,7 +215,7 @@ void gfx_plot(DC *dc, i64 x, i64 y, i64 c)
     y += dc->oy;
     if (x < dc->x0 || x >= dc->x1 || y < dc->y0 || y >= dc->y1)
         return;
-    dc->buf[y * screen_w + x] = c;
+    dc->buf[y * screen_s + x] = c;
     if (dc->rows)
         dc->rows[y] = 1;
 }
@@ -190,7 +262,7 @@ void gfx_rect(DC *dc, i64 x, i64 y, i64 w, i64 h, i64 c)
     if (x >= x1)
         return;
     for (; y < y1; y++) {
-        memset(dc->buf + y * screen_w + x, c, x1 - x);
+        memset(dc->buf + y * screen_s + x, c, x1 - x);
         if (dc->rows)
             dc->rows[y] = 1;
     }
@@ -244,9 +316,9 @@ void gfx_char(DC *dc, i64 x, i64 y, int ch, int fg, int bg)
 
     if (px >= dc->x0 && px + CELL <= dc->x1 && py >= dc->y0 && py + CELL <= dc->y1 && bg >= 0) {
         /* Fully visible: a row of the glyph is eight pixels, written at once. */
-        u8 *p = dc->buf + py * screen_w + px;
+        u8 *p = dc->buf + py * screen_s + px;
         u64 ink = (u8)fg * ONES, paper = (u8)bg * ONES;
-        for (int r = 0; r < 8; r++, p += screen_w)
+        for (int r = 0; r < 8; r++, p += screen_s)
             *(u64 *)p = (ink & row_mask[glyph[r]]) | (paper & ~row_mask[glyph[r]]);
         return;
     }

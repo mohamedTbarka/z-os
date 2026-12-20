@@ -244,6 +244,8 @@ static i64 b_com2read(u8 *p, i64 max) { return p && max > 0 ? com2_read(p, max) 
 static i64 b_deskclick(void) { return wm_desk_click(); }
 static i64 b_place(i64 x, i64 y, i64 cols, i64 rows) { if (!wm_drawing) wm_place(cur, x, y, cols, rows); return 0; }
 static i64 b_screen(i64 which) { return which ? screen_h : screen_w; }
+/* Under VMware, the display can take another size: w x h of its own pixels. */
+static i64 b_resolution(i64 w, i64 h) { return gfx_resize(w, h); }
 /* A window names itself; a daemon keeps the name it is known by. */
 static i64 b_title(const char *s)
 {
@@ -417,6 +419,7 @@ static const struct {
     {"Com2In", b_com2in, 0},      {"Com2Out", b_com2out, 2},    {"Com2Ok", b_com2ok, 0},
     {"To437", b_to437, 4},        {"Com2Read", b_com2read, 2},  {"DeskClick", b_deskclick, 0},
     {"Place", b_place, 4},        {"Screen", b_screen, 1},      {"Title", b_title, 1},
+    {"Resolution", b_resolution, 2},
     {"TaskWin", b_taskwin, 1},    {"TaskDaemon", b_taskdaemon, 1},  {"TaskProg", b_taskprog, 1},
     {"StrPrint", ksnprintf, -1},
     {"DiskCount", b_disks, 0},    {"DiskSize", b_disksize, 1},  {"DiskModel", b_diskmodel, 1},

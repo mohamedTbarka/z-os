@@ -125,9 +125,10 @@ void task_init(void)
 {
     /* The code that is running becomes the first task, on the boot stack. */
     since = rdtsc();
-    max_cols = screen_w / CELL;
-    max_rows = screen_h / CELL;
-    cur = task_new("Terminal", max_cols - 8 < 100 ? max_cols - 8 : 100, max_rows - 14 < 50 ? max_rows - 14 : 50);
+    max_cols = screen_s / CELL;
+    max_rows = screen_cap_h / CELL;
+    int cols = screen_w / CELL, rows = screen_h / CELL;
+    cur = task_new("Terminal", cols - 8 < 100 ? cols - 8 : 100, rows - 14 < 50 ? rows - 14 : 50);
     cur->stack_limit = stack_limit = 0x100000 + STACK_SPARE;
     tasks[cur->slot] = cur;
 }

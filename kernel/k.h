@@ -39,7 +39,8 @@ i64 heap_check(void);                /* number of blocks, or minus the first bro
 u64 heap_total(void);
 
 /* gfx.c: drawing into screen-sized buffers of one byte per pixel */
-extern int screen_w, screen_h;      /* size of the frame, set at boot */
+extern int screen_w, screen_h;      /* size of the frame; under VMware it follows the window */
+extern int screen_s, screen_cap_h;  /* row length of every screen-sized buffer; rows in one */
 #define CELL 8                      /* a character is 8x8 pixels */
 #define CLEAR 255                   /* the colour that is not drawn */
 
@@ -70,6 +71,14 @@ void tex_floor(DC *dc, const Tex *t, const i64 *p, i64 horizon);
 void gfx_init(void);
 void gfx_present(void);             /* copy the frame to the display */
 void gfx_refresh(void);             /* make the next gfx_present copy every row */
+int gfx_resize(i64 w, i64 h);       /* ask for a display of w x h; 0 if it cannot change */
+int gfx_apply(void);                /* between frames: do it; 1 if the frame changed size */
+
+/* vmware.c */
+int svga_init(void);
+int svga_mode(int w, int h, u8 **fb, u64 *pitch);
+void svga_update(int x, int y, int w, int h);
+int vmware_poll(i64 *w, i64 *h);
 void gfx_plot(DC *dc, i64 x, i64 y, i64 c);
 void gfx_line(DC *dc, i64 x0, i64 y0, i64 x1, i64 y1, i64 c);
 void gfx_rect(DC *dc, i64 x, i64 y, i64 w, i64 h, i64 c);
@@ -80,7 +89,7 @@ void gfx_text(DC *dc, i64 x, i64 y, const char *s, int fg);
 
 /* task.c: tasks take turns; each may own a window, which is a grid of text */
 #define MAX_TASKS 32
-extern int max_cols, max_rows;      /* the screen, in characters */
+extern int max_cols, max_rows;      /* the largest screen, in characters */
 
 enum { TASK_RUN, TASK_SLEEP, TASK_KEYS, TASK_DEAD };
 
