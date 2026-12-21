@@ -123,6 +123,18 @@ Programs to look at:
   states and taken at A = e^(i pi/4). With the plain weave it is Kirchhoff's
   number of spanning trees (192 for 3 x 3, 100352 for 4 x 4).
 
+- `Ldoun;` melts lead by Ricci's flow, the fire of Perelman's proof of
+  Poincare's conjecture. A spell, they say, is read in lead poured into
+  water: the lump shows the binding, and is poured again until it comes out
+  smooth. Here the lump is a space of three dimensions turned on a lathe
+  (each point of a line carries a sphere), and the flow is computed exactly
+  for such a space: round parts shrink, thin necks close, and a neck about
+  to close is cut and capped, which is Perelman's surgery. Every piece ends
+  as a round drop that closes to a point, so the space was the 3-sphere;
+  unless the knife had to open a ring (S2 x S1), where a cord never closes:
+  the tqaf. A round drop of radius r lasts r^2/4, and the lowest curvature
+  only rises (Hamilton): both are checked as it runs.
+
 - `Hjab;` folds the paper of a word: a polygon whose sides the word sews
   together in pairs. The program finds which closed surface that makes
   (sphere, torus, Klein bottle, projective plane...) from its Euler

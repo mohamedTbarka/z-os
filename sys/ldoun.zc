@@ -1,0 +1,1075 @@
+// Ldoun: the lead of the unbinding, melted by Ricci's flow.
+//
+// In Morocco, they say, a spell is read in lead (ldoun). The lead is melted
+// and poured into a bowl of water held over the head of the one who is
+// bound; it sets at once into a lump, and the lump is read: its knots and
+// its rings are the binding (the tqaf, a lock closed on someone). It is
+// melted and poured again until it comes out smooth.
+//
+// Poincare asked in 1904 whether a closed space of three dimensions in which
+// every cord can be drawn tight to a point must be the 3-sphere. Perelman
+// answered yes in 2003, with Hamilton's fire: let the shape g of the space
+// flow by   dg/dt = -2 Ric(g),   which spreads curvature as heat spreads.
+// Round parts shrink, and thin necks close. Just before a neck closes it is
+// cut and both stumps are capped (surgery); the flow goes on with the
+// pieces. In a space where every cord closes, every piece ends as a round
+// drop that shrinks to a point in finite time. Each cut parted a sphere from
+// a sphere, so the space was the 3-sphere all along.
+//
+// Here the lead is a space of three dimensions turned on a lathe: along a
+// line of length s, each point carries a whole sphere of radius psi(s). On
+// such a space Ricci's flow is exactly
+//     d psi/dt = psi'' - (1 - psi'^2) / psi,     d(ds)/dt = 2 psi''/psi ds,
+// with psi = 0 and psi' = 1 at each end, where the space closes smoothly.
+// The picture shows a surface, a circle for each sphere: one dimension less
+// than the truth. A round drop of radius r lasts r^2/4 exactly, and the
+// lowest scalar curvature can only rise (Hamilton): both are checked on
+// screen. A lump whose line closes on itself is a ring, S2 x S1: there a
+// cord round the ring never closes, and the knife must open it.
+//
+// The proof holds for every shape. This program only knows the turned ones.
+// Numbers are whole: 16777216 stands for 1.
+I64 ld_one = 16777216;
+I64 ld_psi[1600], ld_hue[1600], ld_n[8], ld_L[8], ld_ring[8], ld_live[8], ld_cx[8], ld_bend[8], ld_rot[8];
+I64 ld_K[201], ld_R[201], ld_w[202], ld_tmp[201], ld_old[201], ld_oh[201], ld_z[202];
+I64 ld_fv[402], ld_fs[402], ld_fh[402], ld_rad[8], ld_gap[8];
+I64 ld_time = 0, ld_tick = 420, ld_delta = 587202, ld_dead = 1006632, ld_kind = 2, ld_count = 7;
+I64 ld_cuts = 0, ld_gone = 0, ld_handles = 0, ld_v0 = 1, ld_vol = 0, ld_rmin = 0, ld_rlow = 0, ld_rok = 1, ld_ext = 1, ld_end = 0;
+I64 ld_pause = 0, ld_speed = 2, ld_frame = 0, ld_cord = 0, ld_cordc = 0, ld_cordp = 0, ld_cordmsg = 0, ld_cordf = 0;
+I64 ld_evt[32], ld_evx[32], ld_evz[32], ld_evh[32], ld_evn = 0, ld_evseen = 0;
+I64 ld_mt[4], ld_ma[4], ld_mb[4], ld_mn = 0;
+I64 ld_name[8];
+ld_name[0] = "Sidi Abdelkader Jilali";
+ld_name[1] = "Bouderbala";
+ld_name[2] = "Sidi Moussa";
+ld_name[3] = "Bacha Hammou";
+ld_name[4] = "Sidi Mimoun";
+ld_name[5] = "the Chorfa";
+ld_name[6] = "Lalla Mira";
+ld_name[7] = "the lead";
+
+// What is shown: a copy made between two steps, so that a frame never sees
+// half a step.
+I64 ld_spsi[1600], ld_shue[1600], ld_sheat[1600], ld_sn[8], ld_sL[8], ld_sring[8], ld_slive[8], ld_scx[8], ld_sbend[8], ld_srot[8];
+I64 ld_vx[3600], ld_vy[3600], ld_vi[3600], ld_ord[1600], ld_key[201], ld_ax[201], ld_az[201], ld_ap[201], ld_as[201], ld_ai[201];
+I64 ld_sa[20], ld_ca[20], ld_corder[8], ld_on[8];
+I64 ld_px[96], ld_py[96], ld_pz[96], ld_pu[96], ld_pv[96], ld_pw[96], ld_pl[96], ld_pc[96];
+I64 ld_rx[8], ld_rz[8], ld_ra[8];
+I64 ld_cyw = 0, ld_syw = 0, ld_cel = 0, ld_sel = 0, ld_scr = 0, ld_ox = 0, ld_oy = 0, ld_qx = 0, ld_qy = 0, ld_qz = 0, ld_ch = 0, ld_cam = 1, ld_reach = 0, ld_aspect = 240, ld_snap = 1;
+
+I64 LdAbs(I64 v) { if (v < 0) return -v; return v; }
+
+// One step of Ricci's flow for piece c, of at most `left` of time. Returns
+// the time it took. The grid is even in s; lengths change as the flow says,
+// and what that moves is carried along (w).
+I64 LdSub(I64 c, I64 left)
+{
+  I64 o = c * 200, n = ld_n[c], ring = ld_ring[c], one = ld_one, cnt, h, i, im, ip, a, b, d, ps, pss, pm, dt, lo, hi, v, vmax, wl, t, sc;
+  cnt = n - 1;
+  lo = 2;
+  hi = n - 3;
+  if (ring) { cnt = n; lo = 0; hi = n - 1; }
+  h = ld_L[c] / cnt;
+  pm = ld_psi[o + lo];
+  for (i = lo; i <= hi; i++) {
+    im = i - 1;
+    ip = i + 1;
+    if (ring) { im = (i + n - 1) % n; ip = (i + 1) % n; }
+    a = ld_psi[o + im];
+    b = ld_psi[o + i];
+    d = ld_psi[o + ip];
+    if (b < pm) pm = b;
+    ps = (d - a) * one / (2 * h);
+    pss = (a - 2 * b + d) * one / h * one / h;
+    t = (one - ps * ps / one) * one / b;
+    ld_K[i] = pss * one / b;
+    ld_R[i] = pss - t;
+    // Scalar curvature: -4 psi''/psi + 2 (1 - psi'^2)/psi^2.
+    sc = 2 * (t * one / b) - 4 * ld_K[i];
+    if (ring || (i > lo + 1 && i < hi - 1)) if (sc < ld_rmin) ld_rmin = sc;
+  }
+  if (!ring) {
+    // At an end psi = s + b s^3: the curvature there is 6b.
+    t = (ld_psi[o + 2] - 2 * h) * one / h * one / h * one / h * 3 / 4;
+    ld_K[0] = t; ld_K[1] = t; ld_K[2] = t;
+    t = (ld_psi[o + n - 3] - 2 * h) * one / h * one / h * one / h * 3 / 4;
+    ld_K[n - 1] = t; ld_K[n - 2] = t; ld_K[n - 3] = t;
+  }
+  ld_w[0] = 0;
+  for (i = 0; i < cnt; i++) {
+    ip = i + 1;
+    if (ip == n) ip = 0;
+    ld_w[i + 1] = ld_w[i] + h * (ld_K[i] + ld_K[ip]) / one;
+  }
+  wl = ld_w[cnt];
+  dt = h * h / one / 6;
+  t = pm * pm / one / 4;
+  if (t < dt) dt = t;
+  if (left < dt) dt = left;
+  vmax = 1;
+  for (i = 0; i <= cnt; i++) {
+    v = LdAbs(ld_w[i] - wl * i / cnt);
+    if (v > vmax) vmax = v;
+  }
+  if (vmax * dt / one > h / 2) dt = h * one / (2 * vmax);
+  if (dt < 1) dt = 1;
+  for (i = lo; i <= hi; i++) {
+    im = i - 1;
+    ip = i + 1;
+    if (ring) { im = (i + n - 1) % n; ip = (i + 1) % n; }
+    v = ld_w[i] - wl * i / cnt;
+    if (v > 0) ps = (ld_psi[o + i] - ld_psi[o + im]) * one / h;
+    else ps = (ld_psi[o + ip] - ld_psi[o + i]) * one / h;
+    t = ld_psi[o + i] + dt * (ld_R[i] - v * ps / one) / one;
+    if (t < 4096) t = 4096;
+    ld_tmp[i] = t;
+  }
+  for (i = lo; i <= hi; i++) ld_psi[o + i] = ld_tmp[i];
+  ld_L[c] += dt * wl / one;
+  if (ld_L[c] < cnt * 64) ld_L[c] = cnt * 64;
+  if (!ring) {
+    h = ld_L[c] / cnt;
+    ld_psi[o + 1] = (6 * h + ld_psi[o + 2]) / 8;
+    ld_psi[o + n - 2] = (6 * h + ld_psi[o + n - 3]) / 8;
+  }
+  return dt;
+}
+
+I64 LdOld(I64 k, I64 n, I64 ring)
+{
+  if (ring) return ld_old[(k % n + n) % n];
+  if (k < 0) return -ld_old[-k];
+  if (k > n - 1) return -ld_old[2 * (n - 1) - k];
+  return ld_old[k];
+}
+
+// The old profile at pos, in 4096ths of a node: a smooth curve through four
+// nodes, kept between the two it lies between.
+I64 LdAt(I64 pos, I64 n, I64 ring)
+{
+  I64 j = pos / 4096, u = pos % 4096, p0, p1, p2, p3, v, t;
+  if (!ring && j >= n - 1) { j = n - 2; u = 4096; }
+  p0 = LdOld(j - 1, n, ring);
+  p1 = LdOld(j, n, ring);
+  p2 = LdOld(j + 1, n, ring);
+  p3 = LdOld(j + 2, n, ring);
+  t = 3 * (p1 - p2) + p3 - p0;
+  v = p1 + u * (p2 - p0 + u * (2 * p0 - 5 * p1 + 4 * p2 - p3 + u * t / 4096) / 4096) / 8192;
+  if (p1 < p2) { if (v < p1) v = p1; if (v > p2) v = p2; }
+  else { if (v > p1) v = p1; if (v < p2) v = p2; }
+  return v;
+}
+
+// Piece c again on m nodes, evenly.
+U0 LdMesh(I64 c, I64 m)
+{
+  I64 o = c * 200, n = ld_n[c], ring = ld_ring[c], i, pos, co = n - 1, cn = m - 1, h;
+  if (ring) { co = n; cn = m; }
+  for (i = 0; i < n; i++) { ld_old[i] = ld_psi[o + i]; ld_oh[i] = ld_hue[o + i]; }
+  for (i = 0; i < m; i++) {
+    pos = i * co * 4096 / cn;
+    ld_psi[o + i] = LdAt(pos, n, ring);
+    pos = (pos + 2048) / 4096;
+    if (ring) pos = pos % n;
+    if (pos > n - 1) pos = n - 1;
+    ld_hue[o + i] = ld_oh[pos];
+  }
+  ld_n[c] = m;
+  if (!ring) {
+    h = ld_L[c] / cn;
+    ld_psi[o] = 0;
+    ld_psi[o + m - 1] = 0;
+    ld_psi[o + 1] = (6 * h + ld_psi[o + 2]) / 8;
+    ld_psi[o + m - 2] = (6 * h + ld_psi[o + m - 3]) / 8;
+  }
+}
+
+// Where each node of piece c sits along its axis, as the picture needs it:
+// a step h along the lead moves sqrt(h^2 - d psi^2) along the axis. Fills
+// ld_z from the arrays given (0: the true ones, 1: the shown ones) and
+// returns the whole length.
+I64 LdAxis(I64 c, I64 shown)
+{
+  I64 o = c * 200, n, ring, cnt, h, i, a, b, d;
+  if (shown) { n = ld_sn[c]; ring = ld_sring[c]; h = ld_sL[c]; }
+  else { n = ld_n[c]; ring = ld_ring[c]; h = ld_L[c]; }
+  cnt = n - 1;
+  if (ring) cnt = n;
+  h = h / cnt;
+  ld_z[0] = 0;
+  for (i = 0; i < cnt; i++) {
+    if (shown) { a = ld_spsi[o + i]; b = ld_spsi[o + (i + 1) % n]; }
+    else { a = ld_psi[o + i]; b = ld_psi[o + (i + 1) % n]; }
+    d = h * h - (b - a) * (b - a);
+    if (d < 0) d = 0;
+    ld_z[i + 1] = ld_z[i] + Sqrt(d);
+  }
+  return ld_z[cnt];
+}
+
+I64 LdMax(I64 c)
+{
+  I64 o = c * 200, i, m = 0;
+  for (i = 0; i < ld_n[c]; i++) if (ld_psi[o + i] > ld_psi[o + m]) m = i;
+  return m;
+}
+
+U0 LdEvent(I64 type, I64 x, I64 z, I64 hue)
+{
+  I64 k = ld_evn % 32;
+  ld_evt[k] = type;
+  ld_evx[k] = x;
+  ld_evz[k] = z;
+  ld_evh[k] = hue;
+  ld_evn++;
+}
+
+U0 LdMsg(I64 type, I64 a, I64 b)
+{
+  I64 i;
+  if (ld_mn == 4) {
+    for (i = 0; i < 3; i++) { ld_mt[i] = ld_mt[i + 1]; ld_ma[i] = ld_ma[i + 1]; ld_mb[i] = ld_mb[i + 1]; }
+    ld_mn = 3;
+  }
+  ld_mt[ld_mn] = type;
+  ld_ma[ld_mn] = a;
+  ld_mb[ld_mn] = b;
+  ld_mn++;
+}
+
+I64 LdFree()
+{
+  I64 c;
+  for (c = 0; c < 8; c++) if (!ld_live[c]) return c;
+  return -1;
+}
+
+// A piece too small to follow closes to a point: by then it is round, and a
+// round drop of radius r lasts r^2/4 more.
+U0 LdVanish(I64 c, I64 quiet)
+{
+  I64 m = LdMax(c);
+  ld_live[c] = 0;
+  if (quiet) return;
+  ld_gone++;
+  LdEvent(2, ld_cx[c], 0, ld_hue[c * 200 + m]);
+  LdMsg(2, ld_hue[c * 200 + m], 0);
+}
+
+U0 LdSettle(I64 c)
+{
+  if (ld_n[c] < 5 || ld_psi[c * 200 + LdMax(c)] < ld_dead) { LdVanish(c, 1); return; }
+  if (ld_n[c] < 16) LdMesh(c, 16);
+}
+
+// Surgery: the neck at node m of piece c is about to close. It is cut where
+// it is still as wide as rho on each side, the thin horn between is thrown
+// away, and each stump is closed by a cap.
+U0 LdCut(I64 c, I64 m)
+{
+  I64 o = c * 200, n = ld_n[c], h, i, a, b, k, d, z, left, x, rho;
+  if (ld_ring[c]) {
+    h = ld_L[c] / n;
+    rho = h * 9 / 10;
+    if (rho < ld_delta * 3 / 2) rho = ld_delta * 3 / 2;
+    LdAxis(c, 0);
+    x = 36000 * ld_z[m] / ld_z[n] - 18000 + ld_rot[c];
+    for (i = 0; i < n; i++) { ld_old[i] = ld_psi[o + i]; ld_oh[i] = ld_hue[o + i]; }
+    b = (m + 1) % n;
+    k = 0;
+    while (ld_old[b] < rho && k < n) { b = (b + 1) % n; k++; }
+    a = (m + n - 1) % n;
+    k = 0;
+    while (ld_old[a] < rho && k < n) { a = (a + n - 1) % n; k++; }
+    k = (a - b + n) % n + 1;
+    ld_psi[o] = 0;
+    for (i = 0; i < k; i++) { ld_psi[o + 1 + i] = ld_old[(b + i) % n]; ld_hue[o + 1 + i] = ld_oh[(b + i) % n]; }
+    ld_psi[o + k + 1] = 0;
+    ld_hue[o] = ld_hue[o + 1];
+    ld_hue[o + k + 1] = ld_hue[o + k];
+    ld_n[c] = k + 2;
+    ld_L[c] = (k + 1) * h;
+    ld_ring[c] = 0;
+    ld_bend[c] = 1000;
+    ld_rot[c] = x - 18000;
+    ld_handles++;
+    ld_cuts++;
+    i = ld_z[n] / 256 * 10000 / 62832;
+    LdEvent(3, ld_cx[c] + i * Sin(x) / 256, i * Cos(x) / 256, ld_oh[m]);
+    LdMsg(3, 0, 0);
+    LdSettle(c);
+    return;
+  }
+  h = ld_L[c] / (n - 1);
+  rho = h * 9 / 10;
+  if (rho < ld_delta * 3 / 2) rho = ld_delta * 3 / 2;
+  z = LdAxis(c, 0);
+  left = ld_cx[c] - z / 2;
+  x = left + ld_z[m];
+  for (i = 0; i < n; i++) { ld_old[i] = ld_psi[o + i]; ld_oh[i] = ld_hue[o + i]; }
+  a = m;
+  while (a > 0 && ld_old[a] < rho) a--;
+  b = m;
+  while (b < n - 1 && ld_old[b] < rho) b++;
+  d = LdFree;
+  ld_cuts++;
+  // The left stump stays in c: nodes 0 to a, then the cap.
+  ld_psi[o + a + 1] = 0;
+  ld_hue[o + a + 1] = ld_hue[o + a];
+  ld_n[c] = a + 2;
+  ld_L[c] = (a + 1) * h;
+  ld_cx[c] = left + LdAxis(c, 0) / 2;
+  // The right one is a new piece: the cap, then nodes b to n - 1.
+  if (d >= 0) {
+    ld_psi[d * 200] = 0;
+    for (i = b; i < n; i++) { ld_psi[d * 200 + 1 + i - b] = ld_old[i]; ld_hue[d * 200 + 1 + i - b] = ld_oh[i]; }
+    ld_hue[d * 200] = ld_oh[b];
+    ld_n[d] = n - b + 1;
+    ld_L[d] = (n - b) * h;
+    ld_ring[d] = 0;
+    ld_bend[d] = ld_bend[c];
+    ld_rot[d] = ld_rot[c];
+    ld_live[d] = 1;
+    ld_cx[d] = left + z - LdAxis(d, 0) / 2;
+  }
+  LdEvent(1, x, 0, ld_oh[m]);
+  LdMsg(1, ld_oh[a], ld_oh[b]);
+  LdSettle(c);
+  if (d >= 0) LdSettle(d);
+}
+
+// What is left of the lead: 4 pi times the sum of psi^2 ds, without the 4 pi.
+I64 LdVolume()
+{
+  I64 c, i, o, h, cnt, v = 0;
+  for (c = 0; c < 8; c++) {
+    if (!ld_live[c]) continue;
+    o = c * 200;
+    cnt = ld_n[c] - 1;
+    if (ld_ring[c]) cnt = ld_n[c];
+    h = ld_L[c] / cnt;
+    for (i = 0; i < ld_n[c]; i++) v += ld_psi[o + i] / 256 * (ld_psi[o + i] / 256) / 65536 * h / 65536;
+  }
+  return v;
+}
+
+// The copy that is drawn. A neck glows as it thins.
+U0 LdShow()
+{
+  I64 c, i, o, n, hot = ld_delta * 4, a, b, d, g;
+  for (c = 0; c < 8; c++) {
+    ld_slive[c] = 0;
+    if (!ld_live[c]) continue;
+    o = c * 200;
+    n = ld_n[c];
+    for (i = 0; i < n; i++) {
+      b = ld_psi[o + i];
+      ld_spsi[o + i] = b;
+      ld_shue[o + i] = ld_hue[o + i];
+      g = 0;
+      if (ld_ring[c] || (i > 0 && i < n - 1)) {
+        a = ld_psi[o + (i + n - 1) % n];
+        d = ld_psi[o + (i + 1) % n];
+        if (a - 2 * b + d > 0 && b < hot) g = (hot - b) * 256 / (hot - ld_delta);
+        if (g > 256) g = 256;
+      }
+      ld_sheat[o + i] = g;
+    }
+    ld_sn[c] = n;
+    ld_sL[c] = ld_L[c];
+    ld_sring[c] = ld_ring[c];
+    ld_scx[c] = ld_cx[c];
+    ld_sbend[c] = ld_bend[c];
+    ld_srot[c] = ld_rot[c];
+    ld_slive[c] = 1;
+  }
+}
+
+// When all the lead is gone, the space it was is shown as it truly is: a
+// round sphere, or a ring for each time the knife opened one.
+U0 LdVerdict()
+{
+  I64 i, n = 49;
+  ld_end = 1;
+  if (ld_handles) {
+    n = 64;
+    for (i = 0; i < n; i++) { ld_psi[i] = ld_one * 40 / 100; ld_hue[i] = 7; }
+    ld_L[0] = ld_one * 6;
+    ld_ring[0] = 1;
+    ld_bend[0] = 1000;
+  } else {
+    for (i = 0; i < n; i++) { ld_psi[i] = Sin(18000 * i / (n - 1)) * 256; ld_hue[i] = 7; }
+    ld_psi[n - 1] = 0;
+    ld_L[0] = ld_one * 314159 / 100000;
+    ld_ring[0] = 0;
+    ld_bend[0] = 0;
+  }
+  ld_n[0] = n;
+  ld_cx[0] = 0;
+  ld_rot[0] = 0;
+  ld_live[0] = 1;
+  ld_cord = 0;
+  ld_snap = 1;
+  LdShow;
+}
+
+// One tick: every piece flows for the same time, then necks are cut and
+// drops that have closed are taken away.
+U0 LdTick()
+{
+  I64 c, i, o, n, left, k, m, any = 0, lo, hi;
+  if (ld_end) return;
+  ld_rmin = ld_one * 100000;
+  for (c = 0; c < 8; c++) {
+    if (!ld_live[c]) continue;
+    left = ld_tick;
+    k = 0;
+    while (left > 0 && k < 40) { left -= LdSub(c, left); k++; }
+  }
+  ld_time += ld_tick;
+  for (c = 0; c < 8; c++) {
+    if (!ld_live[c]) continue;
+    if (ld_bend[c] && !ld_ring[c]) ld_bend[c] -= ld_bend[c] / 40 + 2;
+    if (ld_bend[c] < 0) ld_bend[c] = 0;
+    o = c * 200;
+    n = ld_n[c];
+    if (ld_psi[o + LdMax(c)] < ld_dead) { LdVanish(c, 0); continue; }
+    lo = 3;
+    hi = n - 4;
+    if (ld_ring[c]) { lo = 0; hi = n - 1; }
+    m = -1;
+    for (i = lo; i <= hi; i++)
+      if (ld_psi[o + i] < ld_delta && ld_psi[o + i] <= ld_psi[o + (i + n - 1) % n] && ld_psi[o + i] <= ld_psi[o + (i + 1) % n])
+        if (m < 0 || ld_psi[o + i] < ld_psi[o + m]) m = i;
+    if (m >= 0) LdCut(c, m);
+  }
+  for (c = 0; c < 8; c++) if (ld_live[c]) any = 1;
+  ld_vol = LdVolume;
+  if (any) {
+    if (ld_rmin < ld_rlow - ld_one / 4) ld_rok = 0;
+    if (ld_rmin > ld_rlow) ld_rlow = ld_rmin;
+  }
+  if (!any) LdVerdict; else LdShow;
+}
+
+// A pouring. The lumps are balls of radius ld_rad along a line, joined by
+// necks as wide as ld_gap; kind 3 closes the line into a ring. The outline
+// is drawn finely, smoothed, measured along itself, and laid on even nodes.
+U0 LdPour(I64 kind)
+{
+  I64 one = ld_one, m = ld_count, i, j, k, x, x0, x1, c, d, v, best, n, s, pos, nf = 400, len, flo, cnt;
+  for (c = 0; c < 8; c++) ld_live[c] = 0;
+  ld_kind = kind;
+  ld_time = 0; ld_cuts = 0; ld_gone = 0; ld_handles = 0; ld_mn = 0; ld_end = 0; ld_cord = 0; ld_cordmsg = 0;
+  ld_rok = 1;
+  ld_evseen = ld_evn;
+  if (kind == 1) {
+    // A clean pouring: a pear, with no neck to close.
+    m = 2;
+    ld_rad[0] = one * 60 / 100; ld_rad[1] = one * 45 / 100;
+    ld_gap[0] = 0;
+    ld_fs[0] = 0; ld_fs[1] = one * 50 / 100;
+  } else {
+    for (k = 0; k < m; k++) {
+      ld_rad[k] = one * (30 + Rand % 26) / 100;
+      ld_gap[k] = one * (9 + Rand % 9) / 100;
+    }
+    x = 0;
+    for (k = 0; k < m; k++) {
+      if (k) x += ld_rad[k - 1] + ld_rad[k] + one * 14 / 100;
+      ld_fs[k] = x;
+    }
+  }
+  for (k = 0; k < m; k++) ld_tmp[k] = ld_fs[k];        // the centres
+  x0 = ld_tmp[0] - ld_rad[0];
+  x1 = ld_tmp[m - 1] + ld_rad[m - 1];
+  if (kind == 3) { x0 = ld_tmp[0] - ld_rad[0] - one * 7 / 100; x1 = ld_tmp[m - 1] + ld_rad[m - 1] + one * 7 / 100; }
+  for (i = 0; i <= nf; i++) {
+    x = x0 + (x1 - x0) * i / nf;
+    v = 0;
+    best = 0;
+    for (k = 0; k < m; k++) {
+      d = LdAbs(x - ld_tmp[k]);
+      if (d < ld_rad[k]) {
+        c = Sqrt(ld_rad[k] * ld_rad[k] - d * d);
+        if (c > v) { v = c; best = k; }
+      }
+    }
+    // Each place takes the colour of the lump whose skin is nearest.
+    for (k = 0; k < m; k++) if (LdAbs(x - ld_tmp[k]) - ld_rad[k] < LdAbs(x - ld_tmp[best]) - ld_rad[best]) best = k;
+    // Between two lumps, or all round a ring, the lead is never thinner
+    // than its neck.
+    flo = 0;
+    for (k = 0; k + 1 < m; k++) if (x > ld_tmp[k] && x < ld_tmp[k + 1]) flo = ld_gap[k];
+    if (kind == 3 && flo == 0) flo = ld_gap[m - 1];
+    if (kind == 1) flo = 0;
+    if (v < flo) v = flo;
+    ld_fv[i] = v;
+    ld_fh[i] = best % 7;
+    if (kind == 1) ld_fh[i] = 7;
+  }
+  for (j = 0; j < 10; j++) {
+    for (i = 0; i <= nf; i++) {
+      c = i - 1; d = i + 1;
+      if (kind == 3) { c = (i + nf - 1) % nf; d = (i + 1) % nf; if (i == nf) { c = nf - 1; d = 1; } }
+      else { if (c < 0) c = 0; if (d > nf) d = nf; }
+      ld_fs[i] = (ld_fv[c] + 2 * ld_fv[i] + ld_fv[d]) / 4;
+    }
+    for (i = 0; i <= nf; i++) ld_fv[i] = ld_fs[i];
+  }
+  if (kind != 3) { ld_fv[0] = 0; ld_fv[nf] = 0; }
+  ld_fs[0] = 0;
+  d = (x1 - x0) / nf;
+  for (i = 0; i < nf; i++) ld_fs[i + 1] = ld_fs[i] + Sqrt(d * d + (ld_fv[i + 1] - ld_fv[i]) * (ld_fv[i + 1] - ld_fv[i]));
+  len = ld_fs[nf];
+  n = len / (one * 52 / 1000) + 1;
+  if (n > 196) n = 196;
+  if (n < 24) n = 24;
+  cnt = n - 1;
+  if (kind == 3) cnt = n;
+  j = 0;
+  for (i = 0; i < n; i++) {
+    s = len / cnt * i;
+    while (j < nf - 1 && ld_fs[j + 1] < s) j++;
+    pos = (s - ld_fs[j]) * 4096 / (ld_fs[j + 1] - ld_fs[j] + 1);
+    if (pos > 4096) pos = 4096;
+    ld_psi[i] = ld_fv[j] + (ld_fv[j + 1] - ld_fv[j]) * pos / 4096;
+    ld_hue[i] = ld_fh[j];
+  }
+  ld_n[0] = n;
+  ld_L[0] = len;
+  ld_ring[0] = 0;
+  ld_bend[0] = 0;
+  ld_rot[0] = 0;
+  ld_cx[0] = 0;
+  if (kind == 3) { ld_ring[0] = 1; ld_bend[0] = 1000; }
+  else {
+    ld_psi[0] = 0;
+    ld_psi[n - 1] = 0;
+    ld_psi[1] = (6 * (len / cnt) + ld_psi[2]) / 8;
+    ld_psi[n - 2] = (6 * (len / cnt) + ld_psi[n - 3]) / 8;
+  }
+  ld_live[0] = 1;
+  ld_ext = LdAxis(0, 0);
+  ld_cam = ld_ext;
+  if (kind == 3) ld_cam = ld_ext * 10000 / 31416 + one * 12 / 10;
+  if (ld_cam < ld_psi[LdMax(0)] * 5) ld_cam = ld_psi[LdMax(0)] * 5;
+  if (ld_ext < ld_cam) ld_ext = ld_cam;
+  ld_snap = 1;
+  ld_v0 = LdVolume;
+  if (ld_v0 < 1) ld_v0 = 1;
+  ld_vol = ld_v0;
+  ld_rmin = one * 100000;
+  ld_rlow = -one * 100000;
+  LdShow;
+}
+
+// ---- the picture ----
+
+// A point of the room on the screen: turned, tilted, and smaller with depth.
+U0 LdProj(I64 x, I64 y, I64 z)
+{
+  I64 a, b, d = ld_cam * 3;
+  a = (x * ld_cyw + z * ld_syw) / 65536;
+  b = (z * ld_cyw - x * ld_syw) / 65536;
+  x = a;
+  a = (y * ld_cel - b * ld_sel) / 65536;
+  z = (y * ld_sel + b * ld_cel) / 65536;
+  if (z < ld_one - d) z = ld_one - d;
+  ld_qx = ld_ox + x / 4096 * d / (d + z) * ld_scr / 4096;
+  ld_qy = ld_oy - a / 4096 * d / (d + z) * ld_scr / 4096;
+  ld_qz = z;
+}
+
+I64 LdText(I64 x, I64 y, U8 *s, I64 c)
+{
+  Text(x, y, s, c);
+  return x + 8 * StrLen(s);
+}
+
+I64 LdInt(I64 x, I64 y, I64 v, I64 c)
+{
+  I64 d = 1;
+  if (v < 0) { x = LdText(x, y, "-", c); v = -v; }
+  while (v / d >= 10) d *= 10;
+  while (d > 0) {
+    ld_ch = '0' + v / d % 10;
+    Text(x, y, &ld_ch, c);
+    x += 8;
+    d /= 10;
+  }
+  return x;
+}
+
+// v in thousandths, as 0.123.
+I64 LdFix(I64 x, I64 y, I64 v, I64 c)
+{
+  if (v < 0) { x = LdText(x, y, "-", c); v = -v; }
+  x = LdInt(x, y, v / 1000, c);
+  x = LdText(x, y, ".", c);
+  x = LdInt(x, y, v / 100 % 10, c);
+  x = LdInt(x, y, v / 10 % 10, c);
+  return LdInt(x, y, v % 10, c);
+}
+
+// The colour of a facet: the lump's own, heated towards white where a neck
+// thins, lit from above on the left. d breaks the six levels of each part
+// into a weave.
+I64 LdColour(I64 hue, I64 heat, I64 light, I64 d, I64 patch)
+{
+  I64 r = 206, g = 206, b = 206, spec = 0;
+  if (hue == 0) { r = 238; g = 238; b = 238; }
+  if (hue == 1) {
+    r = 215; g = 60; b = 50;
+    if (patch == 1) { r = 240; g = 200; b = 60; }
+    if (patch == 2) { r = 60; g = 170; b = 90; }
+    if (patch == 3) { r = 70; g = 110; b = 225; }
+  }
+  if (hue == 2) { r = 50; g = 105; b = 235; }
+  if (hue == 3) { r = 225; g = 45; b = 40; }
+  if (hue == 4) { r = 62; g = 52; b = 92; }
+  if (hue == 5) { r = 45; g = 170; b = 85; }
+  if (hue == 6) { r = 245; g = 205; b = 50; }
+  if (light < 0) light = 0;
+  if (light > 60000) spec = (light - 60000) * 20;
+  light = 60 + light * 196 / 65536;
+  r = r * light / 256; g = g * light / 256; b = b * light / 256;
+  r += spec * (255 - r) / 110000; g += spec * (255 - g) / 110000; b += spec * (255 - b) / 110000;
+  if (heat > 0) {
+    r += (255 - r) * heat / 256;
+    g += (150 + heat * 100 / 256 - g) * heat / 256;
+    b += (40 + heat * 150 / 256 - b) * heat / 256;
+  }
+  return RGB((r * 5 + d) / 256, (g * 5 + d) / 256, (b * 5 + d) / 256);
+}
+
+// Piece c: its axis is a line, or an arc that closes into a ring when
+// ld_sbend is 1000. Every node carries a circle of radius psi; the bands
+// between nodes are drawn from the farthest to the nearest, and only the
+// facets that face the eye.
+U0 LdPiece(I64 c, I64 m, I64 spin, I64 lx, I64 ly, I64 lz)
+{
+  I64 o = c * 200, n = ld_sn[c], ring = ld_sring[c], bend = ld_sbend[c], z, i, j, k, a, b, t, u, ph, rho, cnt, x, y, zz, sp, cp, ps, inv, q;
+  I64 x0, y0, x1, y1, x2, y2, x3, y3, i1, j1, e;
+  z = LdAxis(c, 1);
+  cnt = n - 1;
+  if (ring) cnt = n;
+  if (z < 4096) z = 4096;
+  for (i = 0; i < n; i++) {
+    // Where the node is, and which way its axis points.
+    if (bend < 8) {
+      ld_ax[i] = ld_scx[c] - z / 2 + ld_z[i];
+      ld_az[i] = 0;
+      ph = 0;
+    } else {
+      ph = 36 * bend * (ld_z[i] / 256) / (z / 256) - 18 * bend;
+      rho = z / 4 * 10000 / (15708 * bend / 1000);
+      x = rho / 256 * Sin(ph) / 256;
+      zz = rho / 256 * Cos(ph) / 256 - rho + z / 1000 * bend * 10000 / 62832;
+      a = ld_srot[c] * bend / 1000;
+      ld_ax[i] = ld_scx[c] + (x / 256 * Cos(a) + zz / 256 * Sin(a)) / 256;
+      ld_az[i] = (zz / 256 * Cos(a) - x / 256 * Sin(a)) / 256;
+      ph += a;
+    }
+    ld_ap[i] = ph;
+    // The slope of the outline against the axis, and what it does to the
+    // length of the normal.
+    a = i - 1; b = i + 1;
+    if (ring) { a = (i + n - 1) % n; b = (i + 1) % n; }
+    else { if (a < 0) a = 0; if (b > n - 1) b = n - 1; }
+    t = ld_z[b] - ld_z[a];
+    if (ring && b < a) t += z;
+    if (ring && i == 0) t = ld_z[1] + z - ld_z[n - 1];
+    u = ld_spsi[o + b] - ld_spsi[o + a];
+    if (t < LdAbs(u) / 8 + 1) { ps = 524288; if (u < 0) ps = -524288; }
+    else ps = u * 256 / t * 256;
+    ld_as[i] = ps;
+    ld_ai[i] = 65536 * 65536 / Sqrt(65536 * 65536 + ps * ps);
+    LdProj(ld_ax[i], 0, ld_az[i]);
+    ld_key[i] = ld_qz;
+    t = LdAbs(ld_ax[i]) + ld_spsi[o + i];
+    if (t > ld_reach) ld_reach = t;
+    t = (LdAbs(ld_az[i]) * 41 / 100 + ld_spsi[o + i]) * ld_aspect / 100;
+    if (t > ld_reach) ld_reach = t;
+  }
+  for (i = 0; i < n; i++) {
+    sp = Sin(ld_ap[i]); cp = Cos(ld_ap[i]);
+    q = ld_spsi[o + i];
+    for (j = 0; j < m; j++) {
+      t = q / 256 * ld_sa[j] / 256;            // psi sin a
+      x = ld_ax[i] + t / 256 * sp / 256;
+      y = q / 256 * ld_ca[j] / 256;
+      zz = ld_az[i] + t / 256 * cp / 256;
+      LdProj(x, y, zz);
+      ld_vx[i * m + j] = ld_qx;
+      ld_vy[i * m + j] = ld_qy;
+      // The normal: outwards, leaning back where the outline rises.
+      a = ld_sa[j] * sp / 65536 - ld_as[i] * cp / 65536;
+      b = ld_sa[j] * cp / 65536 + ld_as[i] * sp / 65536;
+      t = (a * lx + ld_ca[j] * ly + b * lz) / 65536;
+      ld_vi[i * m + j] = t * ld_ai[i] / 65536;
+    }
+  }
+  // The bands, far to near: the order of the last frame is nearly right.
+  if (ld_on[c] != cnt) {
+    for (j = 0; j < cnt; j++) ld_ord[o + j] = j;
+    ld_on[c] = cnt;
+  }
+  for (i = 1; i < cnt; i++) {
+    k = ld_ord[o + i];
+    a = ld_key[k] + ld_key[(k + 1) % n];
+    j = i - 1;
+    while (j >= 0 && ld_key[ld_ord[o + j]] + ld_key[(ld_ord[o + j] + 1) % n] < a) { ld_ord[o + j + 1] = ld_ord[o + j]; j--; }
+    ld_ord[o + j + 1] = k;
+  }
+  for (e = 0; e < cnt; e++) {
+    i = ld_ord[o + e];
+    i1 = (i + 1) % n;
+    for (j = 0; j < m; j++) {
+      j1 = (j + 1) % m;
+      x0 = ld_vx[i * m + j];   y0 = ld_vy[i * m + j];
+      x1 = ld_vx[i * m + j1];  y1 = ld_vy[i * m + j1];
+      x2 = ld_vx[i1 * m + j1]; y2 = ld_vy[i1 * m + j1];
+      x3 = ld_vx[i1 * m + j];  y3 = ld_vy[i1 * m + j];
+      a = (x0 * y1 - x1 * y0) + (x1 * y2 - x2 * y1) + (x2 * y3 - x3 * y2) + (x3 * y0 - x0 * y3);
+      if (a <= 0) continue;
+      t = (ld_vi[i * m + j] + ld_vi[i * m + j1] + ld_vi[i1 * m + j1] + ld_vi[i1 * m + j]) / 4;
+      k = 96 + ((i + j) & 1) * 64;
+      u = (ld_sheat[o + i] + ld_sheat[o + i1]) / 2;
+      Pen(LdColour(ld_shue[o + i], u, t, k, (i / 3 + j / 3) % 4));
+      Tri(x0, y0, x1, y1, x2, y2);
+      Tri(x0, y0, x2, y2, x3, y3);
+    }
+  }
+}
+
+// The shadow of piece c on the water, straight down. Run after LdPiece has
+// placed its nodes.
+U0 LdShadow(I64 c, I64 floor)
+{
+  I64 o = c * 200, n = ld_sn[c], cnt = n - 1, i, i1, sp, cp, r, ax, ay, bx, by, cx, cy;
+  if (ld_sring[c]) cnt = n;
+  Pen(RGB(0, 0, 1));
+  for (i = 0; i < cnt; i++) {
+    i1 = (i + 1) % n;
+    sp = Sin(ld_ap[i]); cp = Cos(ld_ap[i]);
+    r = ld_spsi[o + i] * 9 / 10;
+    LdProj(ld_ax[i] + r / 256 * sp / 256, floor, ld_az[i] + r / 256 * cp / 256);
+    ax = ld_qx; ay = ld_qy;
+    LdProj(ld_ax[i] - r / 256 * sp / 256, floor, ld_az[i] - r / 256 * cp / 256);
+    bx = ld_qx; by = ld_qy;
+    sp = Sin(ld_ap[i1]); cp = Cos(ld_ap[i1]);
+    r = ld_spsi[o + i1] * 9 / 10;
+    LdProj(ld_ax[i1] + r / 256 * sp / 256, floor, ld_az[i1] + r / 256 * cp / 256);
+    cx = ld_qx; cy = ld_qy;
+    Tri(ax, ay, bx, by, cx, cy);
+    LdProj(ld_ax[i1] - r / 256 * sp / 256, floor, ld_az[i1] - r / 256 * cp / 256);
+    Tri(bx, by, cx, cy, ld_qx, ld_qy);
+  }
+}
+
+// A ring on the water, of radius r round (x, 0), in colour col.
+U0 LdRipple(I64 x, I64 z, I64 r, I64 floor, I64 col)
+{
+  I64 k, px = 0, py = 0;
+  for (k = 0; k <= 36; k++) {
+    LdProj(x + r / 256 * Cos(k * 1000) / 256, floor, z + r / 256 * Sin(k * 1000) / 256);
+    if (k) Line(px, py, ld_qx, ld_qy, col);
+    px = ld_qx; py = ld_qy;
+  }
+}
+
+U0 LdSpark(I64 x, I64 y, I64 z, I64 col, I64 burst)
+{
+  I64 k, a, b, s;
+  for (k = 0; k < 96; k++) if (ld_pl[k] <= 0) break;
+  if (k == 96) k = Rand % 96;
+  a = Rand % 36000;
+  b = Rand % 18000 - 9000;
+  s = ld_one / 60 + Rand % (ld_one / 40);
+  if (burst) s = s * 2;
+  ld_px[k] = x; ld_py[k] = y; ld_pz[k] = z;
+  ld_pu[k] = s / 256 * (Cos(b) / 256) / 256 * Cos(a) / 256;
+  ld_pv[k] = s / 256 * Sin(b) / 256 + ld_one / 200;
+  ld_pw[k] = s / 256 * (Cos(b) / 256) / 256 * Sin(a) / 256;
+  if (!burst) ld_pu[k] = ld_pu[k] / 4;
+  ld_pl[k] = 22 + Rand % 26;
+  ld_pc[k] = col;
+}
+
+I64 LdHueColour(I64 hue)
+{
+  if (hue == 0) return RGB(5, 5, 5);
+  if (hue == 1) return RGB(5, 3, 1);
+  if (hue == 2) return RGB(1, 3, 5);
+  if (hue == 3) return RGB(5, 1, 1);
+  if (hue == 4) return RGB(3, 2, 4);
+  if (hue == 5) return RGB(1, 5, 2);
+  if (hue == 6) return RGB(5, 5, 1);
+  return RGB(4, 4, 5);
+}
+
+// The cord. On a piece with two ends it is thrown round the widest place,
+// slides to the nearer end and closes. On a ring it runs all the way round,
+// and there it stays.
+U0 LdCord(I64 m)
+{
+  I64 c = ld_cordc, o = c * 200, n, i, j, k, px = 0, py = 0, col = RGB(5, 0, 0), pos, f, q, x, y, zz, t, sp, cp;
+  if (!ld_cord || !ld_slive[c]) return;
+  n = ld_sn[c];
+  if (ld_frame / 6 % 2) col = RGB(5, 5, 5);
+  if (ld_cord == 2) {
+    if (!ld_sring[c]) { ld_cord = 0; ld_cordmsg = 3; ld_cordf = ld_frame; return; }
+    for (k = 0; k <= n; k++) {
+      i = k % n;
+      LdProj(ld_ax[i], ld_spsi[o + i] + ld_one / 50, ld_az[i]);
+      if (k) { Line(px, py, ld_qx, ld_qy, col); Line(px, py + 1, ld_qx, ld_qy + 1, col); }
+      px = ld_qx; py = ld_qy;
+    }
+    return;
+  }
+  pos = ld_cordp;
+  i = pos / 256;
+  f = pos % 256;
+  if (i >= n - 1) { i = n - 2; f = 256; }
+  q = ld_spsi[o + i] + (ld_spsi[o + i + 1] - ld_spsi[o + i]) * f / 256 + ld_one / 60;
+  x = ld_ax[i] + (ld_ax[i + 1] - ld_ax[i]) * f / 256;
+  zz = ld_az[i] + (ld_az[i + 1] - ld_az[i]) * f / 256;
+  sp = Sin(ld_ap[i]); cp = Cos(ld_ap[i]);
+  for (j = 0; j <= m; j++) {
+    k = j % m;
+    t = q / 256 * ld_sa[k] / 256;
+    y = q / 256 * ld_ca[k] / 256;
+    LdProj(x + t / 256 * sp / 256, y, zz + t / 256 * cp / 256);
+    // Only the half of the loop that is on this side of the lead.
+    t = (ld_sa[k] * cp / 65536 * ld_cel + ld_ca[k] * ld_sel) / 65536;
+    if (j && t < 12000) { Line(px, py, ld_qx, ld_qy, col); Line(px, py + 1, ld_qx, ld_qy + 1, col); }
+    px = ld_qx; py = ld_qy;
+  }
+}
+
+U0 LdDraw(I64 w, I64 h)
+{
+  I64 m = 18, i, j, k, c, n, x, y, floor, lx, ly, lz, a, b, spin, dim = RGB(3, 3, 4), cream = RGB(5, 5, 4), gold = RGB(5, 4, 1), rad;
+  ld_frame++;
+  // The room: night above, a brass bowl of water below.
+  Rect(0, 0, w, h, RGB(0, 0, 1));
+  a = Sin(ld_frame * 40) * 14 / 65536;
+  ld_cyw = Cos(a * 100); ld_syw = Sin(a * 100);
+  ld_cel = Cos(2400); ld_sel = Sin(2400);
+  // The eye steps back until every piece is in view.
+  ld_reach = 0;
+  a = h - 170;
+  if (a < 60) a = 60;
+  ld_aspect = w * 100 / a;
+  for (c = 0; c < 8; c++) if (ld_slive[c]) LdPiece(c, 0, 0, 0, 0, 0);
+  a = ld_reach * 21 / 10;
+  if (a > ld_cam) ld_cam += (a - ld_cam) / 10 + 1;
+  if (ld_snap && a > 0) { ld_cam = a; ld_snap = 0; }
+  ld_scr = (w - 60) * 4096 / (ld_cam / 4096 * 115 / 100 + 1);
+  ld_ox = w / 2;
+  ld_oy = h / 2 + 4;
+  floor = -ld_one * 8 / 10;
+  rad = ld_ext * 52 / 100;
+  for (j = 0; j < 3; j++) {
+    b = rad + ld_one / 12;
+    Pen(RGB(4, 3, 1));
+    if (j == 1) { b = rad; Pen(RGB(0, 1, 1)); }
+    if (j == 2) { b = rad * 7 / 10; Pen(RGB(0, 1, 2)); }
+    LdProj(0, floor, 0);
+    x = ld_qx; y = ld_qy;
+    for (k = 0; k < 48; k++) {
+      LdProj(b / 256 * Cos(k * 750) / 256, floor, b / 256 * Sin(k * 750) / 256);
+      i = ld_qx; n = ld_qy;
+      LdProj(b / 256 * Cos(k * 750 + 750) / 256, floor, b / 256 * Sin(k * 750 + 750) / 256);
+      Tri(x, y, i, n, ld_qx, ld_qy);
+    }
+  }
+  // What happened since the last frame: sparks, and rings on the water.
+  while (ld_evseen < ld_evn) {
+    k = ld_evseen % 32;
+    x = ld_evx[k];
+    y = ld_evz[k];
+    n = 22;
+    if (ld_evt[k] == 2) n = 44;
+    for (i = 0; i < n; i++) {
+      if (ld_evt[k] == 2) LdSpark(x, 0, y, LdHueColour(ld_evh[k]), 1);
+      else LdSpark(x, 0, y, RGB(5, 4 + Rand % 2, 2 + Rand % 4), 0);
+    }
+    for (i = 0; i < 8; i++) if (ld_ra[i] <= 0) break;
+    if (i == 8) i = 0;
+    ld_rx[i] = x;
+    ld_rz[i] = y;
+    ld_ra[i] = 1;
+    ld_evseen++;
+  }
+  for (i = 0; i < 8; i++) {
+    if (ld_ra[i] <= 0) continue;
+    LdRipple(ld_rx[i], ld_rz[i], ld_one / 10 + ld_ra[i] * (ld_one / 60), floor, RGB(1, 3, 4));
+    if (ld_ra[i] > 8) LdRipple(ld_rx[i], ld_rz[i], ld_one / 10 + (ld_ra[i] - 8) * (ld_one / 60), floor, RGB(1, 2, 3));
+    ld_ra[i]++;
+    if (ld_ra[i] > 46) ld_ra[i] = 0;
+  }
+  // The light, brought into the room: above, to the left, on our side.
+  lx = -30000; ly = 44000; lz = -38000;
+  a = (ly * ld_cel + lz * ld_sel) / 65536;
+  b = (lz * ld_cel - ly * ld_sel) / 65536;
+  ly = a;
+  a = (lx * ld_cyw - b * ld_syw) / 65536;
+  lz = (lx * ld_syw + b * ld_cyw) / 65536;
+  lx = a;
+  spin = ld_frame * 60;
+  for (j = 0; j < m; j++) { ld_sa[j] = Sin(j * 36000 / m + spin); ld_ca[j] = Cos(j * 36000 / m + spin); }
+  // The pieces, the farthest first.
+  n = 0;
+  for (c = 0; c < 8; c++) if (ld_slive[c]) { ld_corder[n] = c; n++; }
+  for (i = 1; i < n; i++) {
+    k = ld_corder[i];
+    j = i - 1;
+    while (j >= 0 && ld_scx[ld_corder[j]] * ld_syw > ld_scx[k] * ld_syw) { ld_corder[j + 1] = ld_corder[j]; j--; }
+    ld_corder[j + 1] = k;
+  }
+  for (i = 0; i < n; i++) {
+    c = ld_corder[i];
+    LdAxis(c, 1);
+    // Its shadow needs the nodes placed: place them without drawing, by a
+    // pass with no facets.
+    LdPiece(c, 0, spin, lx, ly, lz);
+    LdShadow(c, floor);
+  }
+  for (i = 0; i < n; i++) {
+    c = ld_corder[i];
+    LdPiece(c, m, spin, lx, ly, lz);
+    if (ld_cord && ld_cordc == c) LdCord(m);
+  }
+  for (k = 0; k < 96; k++) {
+    if (ld_pl[k] <= 0) continue;
+    ld_px[k] += ld_pu[k]; ld_py[k] += ld_pv[k]; ld_pz[k] += ld_pw[k];
+    ld_pv[k] += ld_one / 2500;
+    ld_pl[k]--;
+    LdProj(ld_px[k], ld_py[k], ld_pz[k]);
+    Rect(ld_qx, ld_qy, 2, 2, ld_pc[k]);
+    if (ld_pl[k] > 10) Rect(ld_qx - 1, ld_qy - 1, 4, 4, ld_pc[k]);
+  }
+  // The writing.
+  x = LdText(8, 6, "Ldoun", gold);
+  if (ld_kind == 1) LdText(x, 6, ": a clean pouring", dim);
+  if (ld_kind == 2) LdText(x, 6, ": the lead of the seven colours", dim);
+  if (ld_kind == 3) LdText(x, 6, ": a ring in the lead, the tqaf", dim);
+  x = LdText(8, 18, "t = ", dim);
+  x = LdFix(x, 18, ld_time / 16777, cream);
+  x = LdText(x, 18, "   lead left ", dim);
+  x = LdInt(x, 18, ld_vol * 100 / ld_v0, cream);
+  x = LdText(x, 18, "%   cuts ", dim);
+  x = LdInt(x, 18, ld_cuts, cream);
+  x = LdText(x, 18, "   drops closed ", dim);
+  LdInt(x, 18, ld_gone, cream);
+  if (!ld_end && ld_rlow > -ld_one * 1000) {
+    x = LdText(8, 30, "lowest curvature R = ", dim);
+    x = LdFix(x, 30, ld_rlow / 16777, cream);
+    if (ld_rok) LdText(x, 30, "   it has only risen (Hamilton)", RGB(2, 4, 2));
+  }
+  y = h - 24 - 11 * ld_mn;
+  if (ld_end) y -= 40;
+  for (i = 0; i < ld_mn; i++) {
+    k = dim;
+    if (i == ld_mn - 1) k = cream;
+    if (ld_mt[i] == 1) {
+      x = LdText(8, y, "The knife: a neck closed between ", k);
+      x = LdText(x, y, ld_name[ld_ma[i]], LdHueColour(ld_ma[i]));
+      x = LdText(x, y, " and ", k);
+      LdText(x, y, ld_name[ld_mb[i]], LdHueColour(ld_mb[i]));
+    }
+    if (ld_mt[i] == 2 && ld_ma[i] == 7) LdText(8, y, "The lead died round, and closed to a point.", k);
+    else if (ld_mt[i] == 2) {
+      x = LdText(8, y, "The drop of ", k);
+      x = LdText(x, y, ld_name[ld_ma[i]], LdHueColour(ld_ma[i]));
+      LdText(x, y, " died round, and closed to a point.", k);
+    }
+    if (ld_mt[i] == 3) LdText(8, y, "The knife opened a ring. That cut parted nothing: a tqaf.", RGB(5, 2, 1));
+    y += 11;
+  }
+  if (ld_end) {
+    y = h - 62;
+    if (ld_handles) {
+      LdText(8, y, "All the lead is gone, but one cut opened a ring: this space", cream);
+      LdText(8, y + 11, "was S2 x S1, not the sphere. A cord round the ring never closes.", cream);
+      LdText(8, y + 22, "There was a tqaf in it.", RGB(5, 2, 1));
+    } else {
+      LdText(8, y, "Every drop died round, and each cut parted a sphere from a", cream);
+      LdText(8, y + 11, "sphere. Joined again they make the 3-sphere: nothing was bound.", cream);
+      LdText(8, y + 22, "Poincare asked, 1904. Perelman answered, 2003.", gold);
+    }
+  } else {
+    if (ld_cordmsg != 2 && ld_frame - ld_cordf > 150) ld_cordmsg = 0;
+    if (ld_cordmsg == 1) LdText(8, h - 24, "The cord slid to the end and closed to a point.", RGB(5, 3, 1));
+    if (ld_cordmsg == 2) LdText(8, h - 24, "This cord runs round the ring. It can slide, never close.", RGB(5, 3, 1));
+    if (ld_cordmsg == 3) LdText(8, h - 24, "The ring is cut: the cord falls free.", RGB(5, 3, 1));
+  }
+  Text(8, h - 10, "n: next pouring  r: again  c: cord  Space: hold  Up/Down: fire  Esc", dim);
+}
+
+// Throw the cord: round a ring if there is one, else round the widest piece.
+U0 LdThrow()
+{
+  I64 c, best = -1;
+  for (c = 0; c < 8; c++) if (ld_live[c] && ld_ring[c]) { ld_cord = 2; ld_cordc = c; ld_cordmsg = 2; return; }
+  for (c = 0; c < 8; c++)
+    if (ld_live[c] && (best < 0 || ld_psi[c * 200 + LdMax(c)] > ld_psi[best * 200 + LdMax(best)])) best = c;
+  if (best < 0) return;
+  ld_cord = 1;
+  ld_cordc = best;
+  ld_cordp = LdMax(best) * 256;
+  ld_cordmsg = 0;
+}
+
+U0 Ldoun()
+{
+  I64 k, i, c, last, acc = 0;
+  Program("Ldoun");
+  Cls;
+  Seed(Ticks * 7919 + TaskTime(TaskSelf) + 1);
+  for (k = 0; k < 96; k++) ld_pl[k] = 0;
+  for (k = 0; k < 8; k++) ld_ra[k] = 0;
+  ld_count = 7;
+  ld_speed = 2;
+  ld_pause = 0;
+  ld_cordmsg = 0;
+  LdPour(2);
+  DrawIt(&LdDraw);
+  last = Ticks;
+  while (1) {
+    k = KeyHit;
+    if (k == 27) break;
+    if (k == 'n') k = '1' + ld_kind % 3;
+    if (k == '1') LdPour(1);
+    if (k == '2') LdPour(2);
+    if (k == '3') LdPour(3);
+    if (k == 'r' || (ld_end && (k == 10 || k == ' '))) LdPour(ld_kind);
+    else if (k == ' ') ld_pause = !ld_pause;
+    if (k == '+' || k == '=' || k == 128) if (ld_speed < 8) ld_speed++;
+    if (k == '-' || k == 129) if (ld_speed > 1) ld_speed--;
+    if (k == 'c' && !ld_end) LdThrow;
+    // The fire burns by the clock: 60 ticks a second for each degree of it,
+    // or as many as the machine can do.
+    i = Ticks;
+    acc += (i - last) * 60 * ld_speed;
+    last = i;
+    i = acc / 1000;
+    acc = acc % 1000;
+    if (i > 10) i = 10;
+    if (ld_pause || ld_end) i = 0;
+    while (i > 0) { LdTick; i--; }
+    // The cord slides towards the nearer end of its piece.
+    if (ld_cord == 1) {
+      c = ld_cordc;
+      if (!ld_live[c] || ld_ring[c]) ld_cord = 0;
+      else {
+        if (ld_cordp > (ld_n[c] - 1) * 128) ld_cordp += 40; else ld_cordp -= 40;
+        if (ld_cordp <= 0 || ld_cordp >= (ld_n[c] - 1) * 256) { ld_cord = 0; ld_cordmsg = 1; ld_cordf = ld_frame; }
+      }
+    }
+    Sleep(15);
+  }
+  DrawIt(0);
+}

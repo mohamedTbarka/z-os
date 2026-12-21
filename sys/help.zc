@@ -21,6 +21,7 @@ U0 Programs()
   "  Talisman;  the magic square of a word, over finite fields\n";
   "  Jadwal;    the table of a word, woven of knotted cord\n";
   "  Hjab;      the paper of a word, folded into a surface\n";
+  "  Ldoun;     lead poured in water, melted by Ricci's flow\n";
   Color(15, 0);
   "  The sun of knowledge, as Doutte read it (1909)\n";
   Color(7, 0);
@@ -192,6 +193,21 @@ U0 About(U8 *name)
     "  Left, Right  order 3 or 4\n";
     "  Up, Down     the plain weave, or the word's\n";
     "  Esc          leave\n";
+  } else if (!StrCmp(name, "Ldoun")) {
+    AbHead(name, "the lead of the unbinding");
+    "A spell, they say, is read in lead poured into water: the\n";
+    "lump shows the binding, and is melted again until it comes\n";
+    "out smooth. Here the lump is a space of three dimensions\n";
+    "and the fire is Ricci's flow, as in Perelman's proof of\n";
+    "Poincare's conjecture: round parts shrink, thin necks\n";
+    "close, and a neck about to close is cut and capped. Every\n";
+    "piece ends as a round drop that closes to a point: then\n";
+    "the space was the 3-sphere. If the knife had to open a\n";
+    "ring, it was not: a cord round the ring never closes.\n\n";
+    "  n  the next pouring: clean, seven lumps, a ring (1 2 3)\n";
+    "  r  pour again        c  throw a cord round the lead\n";
+    "  Space  hold the fire    Up, Down  more or less fire\n";
+    "  Esc    leave\n";
   } else if (!StrCmp(name, "Hjab")) {
     AbHead(name, "the paper of a word, folded and sewn");
     "A hjab is a paper written, folded with the writing inside\n";
