@@ -12,12 +12,18 @@
 //                    name (31 characters and a zero), length, generation,
 //                    fingerprint (Hash), and at 56: 1 for a file, with 256
 //                    added when its icon is on the desktop
+//   sector 10        the seal of the directory: "ZKDIR001", the number of
+//                    times it was written, and its fingerprint
 //   from sector 16   64 slots of 512 sectors, 256 KiB each
+//   after the slots  the directory a second time, 8 sectors, and its seal
 // A file larger than a slot takes the slots that follow its own, up to 32 of
 // them (8 MiB): each of those has an entry that says 2 and, at 32, the slot
 // where the file begins. Its sectors follow each other on the disk.
 // A file is written first and its entries after, so that a cut in the middle
 // leaves the old entries, or a fingerprint that does not match.
+// The directory is written twice, the first copy whole before the second is
+// touched: a cut in the middle of one leaves the other, and the seal says
+// which one is whole and which is the later.
 
 I64 kz_disk = -1, kz_dir = 0, kz_tbuf = 0, kz_busy = 0, kz_ver[64], fl_sent[64];   // kz_ver, fl_sent: per file of Edit
 kz_dir = MAlloc(4096);
@@ -104,8 +110,52 @@ I64 KzCount()
   return n;
 }
 
-// Write the directory sector that holds this slot's entry.
-I64 KzWriteEntry(I64 slot) { return DiskWrite(kz_disk, 2 + slot / 8, kz_dir + slot / 8 * 512, 1); }
+// The two copies of the directory, and the sector that seals each.
+I64 kz_seq = 0, kz_two = 0;      // times the directory was written; whether the disk has room for two
+I64 KzDirAt(I64 c) { if (c) return 16 + 64 * 512; return 2; }
+I64 KzSealAt(I64 c) { if (c) return 16 + 64 * 512 + 8; return 10; }
+I64 KzRoomForTwo(I64 d) { return DiskSize(d) >= 16 + 64 * 512 + 9; }
+
+// Read copy c of the directory of disk d into buf. How many times it had been
+// written, 0 if it has no seal (a khzana from before there were two), -1 if
+// the seal does not match what the sectors hold.
+I64 KzReadDir(I64 d, I64 c, U8 *buf)
+{
+  U8 *h = MAlloc(512);
+  I64 r = 0 - 1;
+  if (!DiskRead(d, KzSealAt(c), h, 1)) {
+    if (KzGet(h, 0) != KzGet("ZKDIR001", 0)) r = 0;
+    else if (!DiskRead(d, KzDirAt(c), buf, 8) && Hash(buf, 4096) == KzGet(h, 16) && KzGet(h, 8) > 0) r = KzGet(h, 8);
+  }
+  Free(h);
+  return r;
+}
+
+// Write copy c from memory: the entries first, the seal after them.
+I64 KzWriteCopy(I64 c)
+{
+  U8 *h;
+  I64 bad;
+  if (DiskWrite(kz_disk, KzDirAt(c), kz_dir, 8)) return 1;
+  h = MAlloc(512);
+  MemSet(h, 0, 512);
+  MemCpy(h, "ZKDIR001", 8);
+  KzPut(h, 8, kz_seq);
+  KzPut(h, 16, Hash(kz_dir, 4096));
+  bad = DiskWrite(kz_disk, KzSealAt(c), h, 1);
+  Free(h);
+  return bad;
+}
+
+// Write the directory: one copy is whole on the disk at every moment.
+I64 KzWriteDir()
+{
+  I64 bad;
+  kz_seq++;
+  bad = KzWriteCopy(0);
+  if (kz_two && KzWriteCopy(1)) bad = 1;
+  return bad;
+}
 
 // A disk that starts with a boot sector is a system's, maybe Z's own.
 I64 KzBootable(I64 d, U8 *b)
@@ -210,7 +260,7 @@ I64 KzBury2(U8 *name, U8 *text, I64 n, I64 desk)
   KzPut(e, 40, g + 1);
   KzPut(e, 48, Hash(text, n));
   KzPut(e, 56, 1 + desk * 256);
-  if (DiskWrite(kz_disk, 2, kz_dir, 8)) return "the disk refused to write";
+  if (KzWriteDir()) return "the disk refused to write";
   return 0;
 }
 
@@ -226,12 +276,23 @@ I64 KzBury(U8 *name, U8 *text, I64 n, I64 desk)
 // Open the khzana on the first disk that has one, and dig up its files.
 U0 KzOpen()
 {
-  I64 d, s, n, t, got = 0, bad = 0;
+  I64 d, s, n, t, got = 0, bad = 0, one = 0, two = 0, mend = 0 - 1;
   U8 *b = kz_tbuf;
   kz_disk = -1;
   for (d = 0; d < DiskCount; d++) {
     if (!KzIsKhzana(d, b)) continue;
-    if (DiskRead(d, 2, kz_dir, 8)) continue;
+    kz_two = KzRoomForTwo(d);
+    one = KzReadDir(d, 0, kz_dir);
+    two = 0;
+    if (kz_two) two = KzReadDir(d, 1, b);
+    if (two > one && two > 0) { MemCpy(kz_dir, b, 4096); kz_seq = two; mend = 0; }
+    else if (one > 0) { kz_seq = one; if (kz_two && two != one) mend = 1; }
+    else {
+      // No copy is sealed and whole: the first one as it is. Each file
+      // still has its own fingerprint.
+      if (DiskRead(d, 2, kz_dir, 8)) continue;
+      kz_seq = 0;
+    }
     kz_disk = d;
     fl_disk = 1;
     break;
@@ -243,6 +304,10 @@ U0 KzOpen()
     }
     return;
   }
+  if (mend == 0) "  The first copy of the directory was cut while it was written: the second is used.\n";
+  if (mend == 1 && two < 0) "  The second copy of the directory was cut while it was written: the first is used.\n";
+  if (mend >= 0 && KzWriteCopy(mend)) "  The disk refused to write the directory again.\n";
+  if (kz_seq == 0 && (one < 0 || two < 0)) "  Neither copy of the directory is whole: the first is read as it is.\n";
   for (s = 0; s < 64; s++) {
     if (!KzUsed(s)) continue;
     t = KzLoad(s, 0);
@@ -296,12 +361,11 @@ U0 Format(I64 d)
   I64 i;
   if (d < 0 || d >= DiskCount) { "There is no disk %d. Disks; lists them.\n", d; return; }
   if (KzBootable(d, b)) { "Disk %d starts with a boot sector (Z's own, or a system's): never.\n", d; return; }
-  if (DiskSize(d) < 16 + 64 * 512) { "Disk %d is too small: 17 MiB at least.\n", d; return; }
+  if (!KzRoomForTwo(d)) { "Disk %d is too small: 17 MiB at least.\n", d; return; }
   if (KzIsKhzana(d, b)) "Disk %d already holds a khzana: its files will be lost.\n", d;
   "Prepare disk %d (%s, %d MiB) for Z's files? y/n ", d, DiskModel(d), DiskSize(d) / 2048;
   if (GetChar != 'y') { "\nNothing was written.\n"; return; }
   MemSet(b, 0, 4096);
-  if (DiskWrite(d, 2, b, 8)) { "\nThe disk refused to write.\n"; return; }
   MemCpy(b, "ZKHZANA1", 8);
   KzPut(b, 8, 64);
   KzPut(b, 16, 512);
@@ -309,6 +373,9 @@ U0 Format(I64 d)
   if (!KzIsKhzana(d, b)) { "\nThe disk did not keep what was written: nothing is open.\n"; return; }
   MemSet(kz_dir, 0, 4096);
   kz_disk = d;
+  kz_two = 1;
+  kz_seq = 0;
+  if (KzWriteDir()) { kz_disk = -1; "\nThe disk refused to write.\n"; return; }
   fl_disk = 1;
   for (i = 0; i < fl_n; i++) kz_ver[i] = 0 - 1;      // Bouderbala buries them all
   "\nThe khzana is ready on disk %d. Every file Edit saves is buried in it.\n", d;
@@ -327,7 +394,9 @@ U0 Khzana()
     Disks;
     return;
   }
-  "On disk %d, %s, %s.\n\n", kz_disk, DiskModel(kz_disk), DiskPlace(kz_disk);
+  "On disk %d, %s, %s.\n", kz_disk, DiskModel(kz_disk), DiskPlace(kz_disk);
+  if (kz_two) "The directory is kept in two copies, generation %d.\n\n", kz_seq;
+  else "The disk is too small for a second copy of the directory.\n\n";
   for (s = 0; s < 64; s++) {
     if (!KzUsed(s)) continue;
     e = KzEntry(s);
@@ -401,7 +470,7 @@ U0 Forget(U8 *name)
   if (i < 0 && s < 0) { "No file %s.\n", name; return; }
   if (s >= 0) {
     KzClear(s);
-    if (DiskWrite(kz_disk, 2, kz_dir, 8)) "The disk refused to write.\n";
+    if (KzWriteDir()) "The disk refused to write.\n";
   }
   if (i >= 0) {
     Free(fl_name[i]);

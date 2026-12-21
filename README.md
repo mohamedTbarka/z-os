@@ -60,7 +60,10 @@ Programs to look at:
   system's. From then on, every file Edit saves is buried within two
   seconds and dug up at the next boot, and the Chorfa check each one's
   fingerprint every minute. 64 slots of 256 KiB, and a file takes up to
-  32 of them (8 MiB); `Forget("x");` removes one. In VMware: Settings, Add, Hard Disk, type IDE, a new disk
+  32 of them (8 MiB); `Forget("x");` removes one. The directory is
+  written twice, one copy whole before the other is touched, each sealed
+  with its fingerprint: if the power is cut in the middle of one, the
+  next boot reads the other and writes the damaged one again. In VMware: Settings, Add, Hard Disk, type IDE, a new disk
   of 1 GB. `make run` gives QEMU `khzana.img` (64 MiB, outside `build/`)
   as disk 1.
 
