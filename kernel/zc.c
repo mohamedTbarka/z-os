@@ -15,7 +15,7 @@ typedef unsigned int u32;
 
 #define NAME_MAX 32
 #define STR_MAX 512
-#define MAX_SYMS 1024
+#define MAX_SYMS 2048
 #define MAX_LOCALS 64
 #define MAX_LOOPS 16
 #define MAX_BREAKS 64
@@ -55,7 +55,7 @@ static struct {
     int slen;
     char id[NAME_MAX];
 
-    Sym syms[MAX_SYMS];
+    Sym *syms;          /* MAX_SYMS of them, at the start of the data area */
     int nsyms;
     Sym locals[MAX_LOCALS];
     int nlocals;
@@ -1337,8 +1337,9 @@ void zc_init(void *code, long code_size, void *data, long data_size)
 {
     Z.cp = code;
     Z.code_end = Z.cp + code_size;
-    Z.dp = data;
-    Z.data_end = Z.dp + data_size;
+    Z.syms = data;
+    Z.dp = (u8 *)data + MAX_SYMS * sizeof(Sym);
+    Z.data_end = (u8 *)data + data_size;
     Z.nsyms = 0;
     Z.brk_flag = 0;
     Z.stack_limit = 0;

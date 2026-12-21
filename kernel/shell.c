@@ -5,7 +5,7 @@
 #include "zc.h"
 #include "pdf.h"
 
-#define ARENA (1 << 20)
+#define ARENA (2 << 20)
 #define HISTORY 16
 #define LINE_MAX 256
 
