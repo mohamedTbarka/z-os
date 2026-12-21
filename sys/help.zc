@@ -269,7 +269,9 @@ U0 About(U8 *name)
     "go to the khzana on disk (Khzana;). Edit(\"lila\");\n";
     "opens the source of Lila itself: change it, F5, and it is\n";
     "compiled again. Files; lists them all, Run(\"hello\"); runs\n";
-    "one, Type(\"hello\"); prints it (from Linux: zsend.py --get).\n\n";
+    "one, Type(\"hello\"); prints it (from Linux: zsend.py --get).\n";
+    "Keep(\"session\"); writes what you typed at this prompt, the\n";
+    "lines that compiled, into a file to tidy and run again.\n\n";
     "  F5          save, compile and run; an error goes to its line\n";
     "  Ctrl+S      save            Ctrl+K  cut the line\n";
     "  Ctrl+F      find            Ctrl+G  find again\n";

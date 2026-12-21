@@ -228,6 +228,25 @@ I64 Run(U8 *name)
   return 0;
 }
 
+// Keep("session"); writes what was typed at this prompt into a file: the
+// statements that compiled, in the order they were given. Edit tidies it and
+// Run says it again.
+U0 Keep(U8 *name)
+{
+  U8 *t = Session;
+  I64 i, n = 0;
+  if (!t) { "Keep is for a terminal: nothing was typed here.\n"; return; }
+  if (!t[0]) { Free(t); "Nothing that compiled was typed here yet.\n"; return; }
+  if (!name[0] || StrLen(name) > 31) { Free(t); "A name of 1 to 31 letters.\n"; return; }
+  if (FlSys(name) >= 0) { Free(t); "%s is one of Z's own files: take another name.\n", name; return; }
+  if (FlFind(name) >= 0) { Free(t); "There is already a file %s: take another name, or Forget(\"%s\"); first.\n", name, name; return; }
+  if (fl_n == 64) { Free(t); "No room for one more file: Files; and Forget.\n"; return; }
+  for (i = 0; t[i]; i++) if (t[i] == '\n') n++;
+  FlKeep(name, t);
+  "%s holds the %d lines this terminal was told. Edit(\"%s\"); tidies it, Run(\"%s\"); says it again.\n", name, n, name, name;
+  if (SessionFull) "The session was longer than 64 KiB: its end is missing.\n";
+}
+
 // ---- drawing ----
 
 I64 EdIs(I64 p, I64 n, U8 *w)

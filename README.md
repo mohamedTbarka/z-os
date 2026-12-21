@@ -51,6 +51,9 @@ Programs to look at:
   so `Edit("lila");` opens Lila itself, and F5 recompiles it. `Files;`
   lists everything, `Run("hello");` runs a file, `Type("hello");` prints
   it, and `tools/zsend.py /dev/ttyS0 --get hello` copies it to Linux.
+  `Keep("session");` writes what was typed at the prompt of that terminal
+  into a file, the statements that compiled and in their order: what was
+  tried by hand becomes a program to tidy with Edit and run again.
 
 - `Khzana;` shows your files on the hard disk. Buried treasure, they say
   in Morocco, is guarded by djinn: here the treasure is your files, kept

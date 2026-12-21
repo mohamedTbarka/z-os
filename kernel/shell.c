@@ -8,6 +8,7 @@
 #define ARENA (2 << 20)
 #define HISTORY 16
 #define LINE_MAX 256
+#define SESSION 65536
 
 extern const char boot_zc[];
 
@@ -16,6 +17,8 @@ typedef struct {
     int nhistory;
     char history[HISTORY][LINE_MAX];
     char input[32768];                /* one statement, however many lines */
+    int nkept, kept_before, kept_full, kept_asked;  /* what was typed here and compiled: see Keep */
+    char kept[SESSION];
 } Term;
 
 /* Give up on what is running. In a draw function, the window manager drops
@@ -265,6 +268,8 @@ static i64 b_disksize(i64 d) { return ata_sectors(d); }
 static i64 b_diskmodel(i64 d) { return (i64)ata_model(d); }
 static i64 b_diskplace(i64 d) { return (i64)ata_place(d); }
 static i64 b_diskread(i64 d, i64 lba, u8 *buf, i64 n) { return n < 0 || !buf ? -1 : ata_rw(d, lba, n, buf, 0); }
+static i64 b_session(void);
+static i64 b_sessionfull(void);
 static i64 b_diskwrite(i64 d, i64 lba, u8 *buf, i64 n) { return n < 0 || !buf ? -1 : ata_rw(d, lba, n, buf, 1); }
 static i64 b_taskprog(i64 slot) { Task *t = task_at(slot); return t ? (i64)(t->prog ? t->prog : t->title) : 0; }
 
@@ -424,6 +429,7 @@ static const struct {
     {"StrPrint", ksnprintf, -1},
     {"DiskCount", b_disks, 0},    {"DiskSize", b_disksize, 1},  {"DiskModel", b_diskmodel, 1},
     {"DiskPlace", b_diskplace, 1}, {"DiskRead", b_diskread, 4}, {"DiskWrite", b_diskwrite, 4},
+    {"Session", b_session, 0},    {"SessionFull", b_sessionfull, 0},
 };
 
 /* ---- line input ---- */
@@ -534,6 +540,46 @@ static void run(const char *src)
     }
 }
 
+/* A statement typed at the prompt. It joins the session before it runs, so
+ * that a program left with Ctrl+C stays in it, and leaves it again if it did
+ * not compile. */
+static void run_typed(Term *tm, const char *src)
+{
+    int n = (int)strlen(src);
+
+    tm->kept_before = tm->nkept;
+    if (tm->nkept + n < SESSION) {
+        memcpy(tm->kept + tm->nkept, src, n);
+        tm->nkept += n;
+    } else
+        tm->kept_full = 1;
+    tm->kept_asked = 0;
+    if (zc_eval(src)) {
+        tm->nkept = tm->kept_before;
+        con_color(12, 0);
+        kprintf("%s\n", zc_error());
+        con_color(7, 0);
+    }
+    if (tm->kept_asked)                 /* the statement that asked for the session is not part of it */
+        tm->nkept = tm->kept_before;
+}
+
+/* Session: a copy of what this terminal was told before the statement that
+ * is running, for the caller to keep or Free. 0 outside a terminal. */
+static i64 b_session(void)
+{
+    Term *tm = cur->mem;
+    char *p = tm ? kmalloc(tm->kept_before + 1) : NULL;
+
+    if (!p)
+        return 0;
+    tm->kept_asked = 1;
+    memcpy(p, tm->kept, tm->kept_before);
+    p[tm->kept_before] = 0;
+    return (i64)p;
+}
+static i64 b_sessionfull(void) { Term *tm = cur->mem; return tm ? tm->kept_full : 0; }
+
 static void terminal(void *arg)
 {
     Term *first = arg;
@@ -572,7 +618,7 @@ static void terminal(void *arg)
         }
         if (len) {
             cur->prog = NULL;
-            run(tm->input);
+            run_typed(tm, tm->input);
             cur->prog = NULL;
             cur->gridded = 0;
         }
@@ -587,6 +633,7 @@ static Term *term_new(const char *src)
     if (!tm)
         return NULL;
     tm->nhistory = 0;
+    tm->nkept = tm->kept_before = tm->kept_full = tm->kept_asked = 0;
     tm->first = memcpy(tm + 1, src, n);
     return tm;
 }
