@@ -1,0 +1,440 @@
+// Jnoun: a name poured on the floor, and left to Conway's game of Life.
+//
+// The floor is a room of 80 x 50 tiles inside four walls. A name is poured on
+// it as lead is poured in water: each letter throws its handful of jnoun, and
+// its abjad value decides where they fall and which of the seven kings of the
+// djinn they follow (the value, by seven: Sunday's king for 0). Then the room
+// is left alone, one night after another, under Conway's rule (1970):
+//     one who is alone, or has only one neighbour, dies; so does one with
+//     four or more; an empty tile with exactly three neighbours is taken.
+// A newborn follows the king of most of its three parents. If all three
+// differ, today's king takes it when he is among them, and if not, the king
+// whose number is the sum of theirs.
+//
+// The colours never change who lives: the rule only counts. So the name has
+// one fate, the same on every day, and it is read when the room comes back
+// to a floor it has shown before:
+//     nothing left        the binding is undone
+//     the same floor      it has set: a tqaf, a lock closed on someone
+//     after p nights      it returns every p nights, as one who is taken
+// The return is not guessed: a copy of the floor is kept at nights 1, 2, 4,
+// 8... and every night is compared with it, tile by tile (Brent, 1980).
+// Fate("m7md"); does it without the picture, and then finds the first night
+// of the cycle by letting two floors walk p nights apart.
+//
+// Salt, laid with the mouse, is a tile no jinn takes or counts on. It is the
+// one thing that changes a fate.
+//
+// No rule can read the fate of every pattern without running it: Life can
+// carry out any computation (Berlekamp, Conway and Guy, 1982), so such a rule
+// would decide whether a program halts, and none does (Turing, 1936). That
+// is for a floor without end. This room has walls: its floors are finitely
+// many, so one must come back, and the answer always arrives. A glider, the
+// five cells that walk, is not let out either: at the wall it sets as a
+// block of four.
+I64 jn_g[4264], jn_n[4264], jn_h[4264], jn_s[4264], jn_keep[4264], jn_c[4264];   // 82 x 52: the floor and its walls
+I64 jn_d[8], jn_box[4], jn_sig = 0, jn_ksig = 0, jn_in[16], jn_len = 0, jn_val[12], jn_nv = 0, jn_sum = 0, jn_buf = 0;
+I64 jn_t = 0, jn_lam = 0, jn_pow = 1, jn_per = 0, jn_seen = 0, jn_pop = 0, jn_tal[8], jn_win = -1, jn_today = 0;
+I64 jn_hold = 0, jn_pace = 70, jn_next = 0, jn_cs = 4, jn_ox = 8, jn_oy = 22, jn_salt = 0, jn_f = 0, jn_col[8];
+jn_d[0] = -83; jn_d[1] = -82; jn_d[2] = -81; jn_d[3] = -1;
+jn_d[4] = 1;   jn_d[5] = 81;  jn_d[6] = 82;  jn_d[7] = 83;
+jn_buf = MAlloc(24);
+
+// The letters typed, as abjad values: the first eleven that have one.
+U0 JnRead()
+{
+  I64 i = 0, c, d, v;
+  jn_nv = 0;
+  jn_sum = 0;
+  while (i < jn_len) {
+    c = jn_in[i];
+    d = 0;
+    if (i + 1 < jn_len) d = jn_in[i + 1];
+    v = AbjadAt(c, d);
+    if (v & 1) i++;
+    v = v / 2;
+    if (v && jn_nv < 11) { jn_val[jn_nv] = v; jn_nv++; jn_sum += v; }
+    i++;
+  }
+}
+
+// A number for the tiles taken on a floor, whoever holds them: two floors
+// with different numbers differ, and only those with the same number are
+// worth comparing tile by tile.
+I64 JnSig(I64 *g)
+{
+  I64 i, sig = 0;
+  for (i = 83; i < 4181; i++)
+    if (g[i]) sig += i * i + 7919 * i + 1000003;
+  return sig;
+}
+
+// Pour the name: a handful of 6 x 6 tiles for each letter, from the right as
+// it is written. A letter's handful depends on its value, on its place and
+// on the sum of the letters before it, and on nothing else: the same name
+// always falls the same way.
+U0 JnSow(I64 *g)
+{
+  I64 i, j, k, v, s, run = 0, x, x0;
+  MemSet(g, 0, 34112);
+  jn_box[0] = 1; jn_box[1] = 1; jn_box[2] = 80; jn_box[3] = 50;
+  x0 = (80 + jn_nv * 7 - 1) / 2 - 6;
+  for (k = 0; k < jn_nv; k++) {
+    v = jn_val[k];
+    run += v;
+    s = (v * 7919 + run * 104729 + k * 31 + 1) & 0x7FFFFFFF;
+    for (j = 0; j < 36; j++) {
+      s = (s * 1103515245 + 12345) & 0x7FFFFFFF;
+      if ((s >> 16) % 100 >= 38) continue;
+      x = x0 - k * 7 + j % 6;
+      i = (23 + j / 6) * 82 + x + 1;
+      if (x >= 0 && x < 80 && !jn_s[i]) g[i] = v % 7 + 1;
+    }
+  }
+  jn_sig = JnSig(g);
+}
+
+// One night: n is the floor after g. Only the box round the living is
+// walked (jn_box: left, top, right, bottom, kept one tile wide of them),
+// and the kings are asked only at a birth.
+U0 JnStep(I64 *g, I64 *n)
+{
+  I64 x, y, i, d, c, cnt, a, b, e, x0 = jn_box[0], y0 = jn_box[1], x1 = jn_box[2], y1 = jn_box[3];
+  I64 nx0 = 81, ny0 = 51, nx1 = 0, ny1 = 0, sig = 0;
+  MemSet(n, 0, 34112);
+  MemSet(jn_c, 0, 34112);
+  // Each one living tells its eight neighbours; then every tile knows its count.
+  for (y = y0; y <= y1; y++)
+    for (x = x0; x <= x1; x++) {
+      i = y * 82 + x;
+      if (!g[i]) continue;
+      jn_c[i - 83]++; jn_c[i - 82]++; jn_c[i - 81]++; jn_c[i - 1]++;
+      jn_c[i + 1]++;  jn_c[i + 81]++; jn_c[i + 82]++; jn_c[i + 83]++;
+    }
+  for (y = y0; y <= y1; y++)
+    for (x = x0; x <= x1; x++) {
+      i = y * 82 + x;
+      cnt = jn_c[i];
+      if (cnt != 2 && cnt != 3) continue;
+      c = g[i];
+      if (!c) {
+        if (cnt != 3 || jn_s[i]) continue;
+        cnt = 0;
+        a = 0; b = 0; e = 0;
+        for (d = 0; d < 8; d++) {
+          c = g[i + jn_d[d]];
+          if (!c) continue;
+          if (cnt == 0) a = c;
+          else if (cnt == 1) b = c;
+          else e = c;
+          cnt++;
+        }
+        if (a == b || a == e) c = a;
+        else if (b == e) c = b;
+        else if (a == jn_today + 1 || b == jn_today + 1 || e == jn_today + 1) c = jn_today + 1;
+        else c = (a + b + e) % 7 + 1;
+      }
+      n[i] = c;
+      sig += i * i + 7919 * i + 1000003;
+      if (x < nx0) nx0 = x;
+      if (x > nx1) nx1 = x;
+      if (y < ny0) ny0 = y;
+      if (y > ny1) ny1 = y;
+    }
+  if (nx0 > 1) nx0--;
+  if (ny0 > 1) ny0--;
+  if (nx1 < 80) nx1++;
+  if (ny1 < 50) ny1++;
+  jn_box[0] = nx0; jn_box[1] = ny0; jn_box[2] = nx1; jn_box[3] = ny1;
+  jn_sig = sig;
+}
+
+// 1 when the same tiles are taken on both floors, whoever holds them.
+I64 JnSame(I64 *g, I64 *k)
+{
+  I64 i;
+  for (i = 83; i < 4181; i++)
+    if ((g[i] != 0) != (k[i] != 0)) return 0;
+  return 1;
+}
+
+// Count the floor: how many, and for which king.
+U0 JnTally()
+{
+  I64 i, best = 0;
+  jn_pop = 0;
+  for (i = 0; i < 8; i++) jn_tal[i] = 0;
+  for (i = 83; i < 4181; i++)
+    if (jn_g[i]) { jn_tal[jn_g[i]]++; jn_pop++; }
+  jn_win = -1;
+  for (i = 1; i < 8; i++) {
+    if (jn_tal[i] > best) { best = jn_tal[i]; jn_win = i - 1; }
+    else if (jn_tal[i] == best) jn_win = -1;
+  }
+}
+
+// Keep this floor to compare the next ones with, and forget the fate read.
+U0 JnMark()
+{
+  MemCpy(jn_keep, jn_g, 34112);
+  jn_sig = JnSig(jn_g);
+  jn_ksig = jn_sig;
+  jn_lam = 0;
+  jn_pow = 1;
+  jn_per = 0;
+  jn_seen = 0;
+  JnTally;
+}
+
+U0 JnPour()
+{
+  JnSow(jn_g);
+  jn_t = 0;
+  JnMark;
+}
+
+// A night in the room. Returns 1 on the night the fate is read. The floor
+// is not counted here: JnTally does it, for the picture.
+I64 JnNight()
+{
+  JnStep(jn_g, jn_n);
+  MemCpy(jn_g, jn_n, 34112);
+  jn_t++;
+  if (jn_per) return 0;
+  jn_lam++;
+  if (jn_sig == jn_ksig && JnSame(jn_g, jn_keep)) {
+    jn_per = jn_lam;
+    jn_seen = jn_t;
+    return 1;
+  }
+  if (jn_lam == jn_pow) {
+    MemCpy(jn_keep, jn_g, 34112);
+    jn_ksig = jn_sig;
+    jn_pow = jn_pow * 2;
+    jn_lam = 0;
+  }
+  return 0;
+}
+
+U0 JnName(U8 *name)
+{
+  I64 i = 0;
+  while (name[i] && i < 15) { jn_in[i] = name[i]; i++; }
+  jn_len = i;
+  JnRead;
+}
+
+// The fate of a name, in words: no picture, no salt, and the first night of
+// the cycle found by two floors that walk jn_per nights apart.
+U0 Fate(U8 *name)
+{
+  I64 i, first = 0, box[4], later[4], sa, sb;
+  jn_today = WeekDay;
+  for (i = 0; i < 4264; i++) jn_s[i] = 0;
+  jn_salt = 0;
+  JnName(name);
+  Color(14, 0); "The fate of %s\n", name;
+  Color(7, 0); " ";
+  for (i = 0; i < jn_nv; i++) " %d", jn_val[i];
+  "  = %d\n", jn_sum;
+  if (!jn_nv) { Color(8, 0); "  No letter in it has a value: nothing to pour.\n"; Color(7, 0); return; }
+  JnPour;
+  while (!jn_per && jn_t < 20000) JnNight;
+  if (!jn_per) {
+    Color(8, 0); "  Still burning after 20000 nights: the room has not answered.\n";
+    Color(7, 0);
+    return;
+  }
+  JnSow(jn_g);
+  for (i = 0; i < jn_per; i++) { JnStep(jn_g, jn_n); MemCpy(jn_g, jn_n, 34112); }
+  for (i = 0; i < 4; i++) box[i] = jn_box[i];
+  sa = jn_sig;
+  JnSow(jn_h);
+  sb = jn_sig;
+  while (sa != sb || !JnSame(jn_g, jn_h)) {
+    for (i = 0; i < 4; i++) { later[i] = jn_box[i]; jn_box[i] = box[i]; }
+    JnStep(jn_g, jn_n); MemCpy(jn_g, jn_n, 34112);
+    sa = jn_sig;
+    for (i = 0; i < 4; i++) { box[i] = jn_box[i]; jn_box[i] = later[i]; }
+    JnStep(jn_h, jn_n); MemCpy(jn_h, jn_n, 34112);
+    sb = jn_sig;
+    first++;
+  }
+  JnTally;
+  Color(15, 0);
+  if (!jn_pop) "  Night %d: nothing is left. The binding is undone.\n", first;
+  else if (jn_per == 1) "  Night %d: it has set. A tqaf of %d, still for ever.\n", first, jn_pop;
+  else "  From night %d it returns every %d nights, as one who is taken.\n", first, jn_per;
+  Color(7, 0);
+  if (jn_pop) {
+    if (jn_win >= 0) "  The floor is %s's: %d of %d, under %s (%s).\n", kg_name[jn_win], jn_tal[jn_win + 1], jn_pop, kg_name[jn_today], kg_day[jn_today];
+    else "  No king holds the floor: %d are left, shared.\n", jn_pop;
+  }
+  Color(8, 0);
+  "  The room had to be run to know: no rule reads every fate (Turing).\n";
+  "  Jnoun; shows it, and salt can change it.\n";
+  Color(7, 0);
+}
+
+U0 JnDraw(I64 w, I64 h)
+{
+  I64 cs = (w - 300) / 80, i, x, y, c, px, d, top, dim = RGB(2, 2, 3), cream = RGB(5, 5, 4), good = RGB(3, 5, 3);
+  U8 *name = jn_buf;
+  jn_f++;
+  if (cs > (h - 48) / 50) cs = (h - 48) / 50;
+  if (cs < 2) cs = 2;
+  jn_cs = cs;
+  jn_col[1] = RGB(5, 4, 0); jn_col[2] = RGB(3, 4, 5); jn_col[3] = RGB(5, 1, 1); jn_col[4] = RGB(1, 3, 5);
+  jn_col[5] = RGB(1, 5, 2); jn_col[6] = RGB(5, 5, 5); jn_col[7] = RGB(4, 1, 5);
+  Rect(0, 0, w, h, RGB(0, 0, 1));
+  TlText(8, 6, "Jnoun: a name poured on the floor, and left to the game of Life", RGB(5, 4, 1));
+  Rect(jn_ox - 2, jn_oy - 2, 80 * cs + 4, 50 * cs + 4, RGB(2, 1, 1));
+  Rect(jn_ox, jn_oy, 80 * cs, 50 * cs, 0);
+  d = cs - (cs > 3);
+  for (y = 1; y <= 50; y++)
+    for (x = 1; x <= 80; x++) {
+      i = y * 82 + x;
+      c = jn_g[i];
+      if (c) Rect(jn_ox + (x - 1) * cs, jn_oy + (y - 1) * cs, d, d, jn_col[c]);
+      else if (jn_s[i]) Rect(jn_ox + (x - 1) * cs + cs / 4, jn_oy + (y - 1) * cs + cs / 4, cs - cs / 2, cs - cs / 2, RGB(4, 4, 4));
+    }
+
+  px = jn_ox + 80 * cs + 14;
+  for (i = 0; i < jn_len; i++) name[i] = jn_in[i];
+  name[jn_len] = 0;
+  x = TlText(px, 24, "Name: ", dim);
+  x = TlText(x, 24, jn_buf, cream);
+  if (jn_f / 15 % 2) Rect(x + 1, 24, 6, 8, cream);
+  x = TlText(px, 36, "abjad ", dim);
+  x = TlInt(x, 36, jn_sum, cream);
+  x = TlText(x, 36, "   night ", dim);
+  TlInt(x, 36, jn_t, cream);
+  x = TlText(px, 48, "on the floor ", dim);
+  x = TlInt(x, 48, jn_pop, cream);
+  if (jn_salt) { x = TlText(x, 48, "   salt ", dim); TlInt(x, 48, jn_salt, cream); }
+
+  // The seven kings and what each holds.
+  top = 1;
+  for (i = 1; i < 8; i++) if (jn_tal[i] > top) top = jn_tal[i];
+  for (i = 0; i < 7; i++) {
+    y = 66 + i * 11;
+    Rect(px, y + 1, 6, 6, jn_col[i + 1]);
+    if (i == jn_today) TlText(px + 10, y, kg_name[i], cream);
+    else TlText(px + 10, y, kg_name[i], dim);
+    Rect(px + 108, y + 2, jn_tal[i + 1] * 110 / top, 4, jn_col[i + 1]);
+    if (jn_tal[i + 1]) TlInt(px + 224, y, jn_tal[i + 1], cream);
+  }
+  x = TlText(px, 146, "Today is ", dim);
+  x = TlText(x, 146, kg_name[jn_today], cream);
+  TlText(x, 146, "'s.", dim);
+
+  y = 164;
+  if (!jn_nv) {
+    TlText(px, y, "No letter here has a value:", dim);
+    TlText(px, y + 10, "type a name (m7md, 3icha, nwr).", dim);
+  } else if (!jn_per) {
+    TlText(px, y, "The room has not answered yet.", RGB(5, 3, 1));
+    x = TlText(px, y + 10, "Compared with night ", dim);
+    x = TlInt(x, y + 10, jn_t - jn_lam, cream);
+    TlText(x, y + 10, ".", dim);
+  } else {
+    if (!jn_pop) {
+      TlText(px, y, "Nothing is left:", good);
+      TlText(px, y + 10, "the binding is undone.", good);
+    } else if (jn_per == 1) {
+      TlText(px, y, "It has set: a tqaf,", RGB(5, 2, 2));
+      x = TlText(px, y + 10, "still for ever, of ", RGB(5, 2, 2));
+      TlInt(x, y + 10, jn_pop, cream);
+    } else {
+      x = TlText(px, y, "It returns every ", RGB(5, 3, 1));
+      x = TlInt(x, y, jn_per, cream);
+      TlText(x, y, " nights,", RGB(5, 3, 1));
+      TlText(px, y + 10, "as one who is taken.", RGB(5, 3, 1));
+    }
+    x = TlText(px, y + 22, "Read on night ", dim);
+    x = TlInt(x, y + 22, jn_seen, cream);
+    TlText(x, y + 22, ", tile by tile.", dim);
+    if (jn_pop && jn_win >= 0) {
+      x = TlText(px, y + 34, "The floor is ", dim);
+      x = TlText(x, y + 34, kg_name[jn_win], jn_col[jn_win + 1]);
+      TlText(x, y + 34, "'s.", dim);
+    } else if (jn_pop) TlText(px, y + 34, "No king holds the floor.", dim);
+    if (jn_salt) TlText(px, y + 46, "The salt is in this fate.", cream);
+  }
+
+  y = 228;
+  if (h > y + 70) {
+    TlText(px, y, "No rule reads every fate: Life", dim);
+    TlText(px, y + 10, "can run any program (Conway),", dim);
+    TlText(px, y + 20, "and none says if a program", dim);
+    TlText(px, y + 30, "halts (Turing). This room has", dim);
+    TlText(px, y + 40, "walls, so its answer must come.", dim);
+  }
+  if (jn_hold) TlText(px, h - 34, "Held. Right: one night", cream);
+  Text(8, h - 22, "Type a name   Enter: pour again   Space: hold   Up, Down: pace", dim);
+  Text(8, h - 10, "Mouse: lay salt, right button lifts it   -: sweep the salt   Esc", dim);
+}
+
+U0 Jnoun()
+{
+  I64 k, i, x, y, b, read, first = 1;
+  Program("Jnoun");
+  Cls;
+  jn_today = WeekDay;
+  for (i = 0; i < 4264; i++) jn_s[i] = 0;
+  jn_salt = 0;
+  jn_hold = 0;
+  JnName("m7md");
+  JnPour;
+  DrawIt(&JnDraw);
+  while (1) {
+    k = KeyHit;
+    read = 0;
+    if (k == 27) break;
+    if (k == 10) JnPour;
+    else if (k == ' ') jn_hold = !jn_hold;
+    else if (k == 128) { if (jn_pace > 10) jn_pace = jn_pace / 2; }
+    else if (k == 129) { if (jn_pace < 560) jn_pace = jn_pace * 2; }
+    else if (k == 131) { if (jn_hold) { read = JnNight; JnTally; } }
+    else if (k == '-') {
+      for (i = 0; i < 4264; i++) jn_s[i] = 0;
+      jn_salt = 0;
+      JnMark;
+    } else if (k == 8) {
+      first = 0;
+      if (jn_len > 0) { jn_len--; JnRead; JnPour; }
+    } else if (k > 32 && k < 127 && (first || jn_len < 15)) {
+      if (first) jn_len = 0;   // the first letter typed takes the place of the name shown
+      first = 0;
+      jn_in[jn_len] = k;
+      jn_len++;
+      JnRead;
+      JnPour;
+    }
+    b = MsB;
+    if (b & 3) {
+      x = MsX - jn_ox;
+      y = MsY - jn_oy;
+      if (x >= 0 && y >= 0 && x < 80 * jn_cs && y < 50 * jn_cs) {
+        i = (y / jn_cs + 1) * 82 + x / jn_cs + 1;
+        if (b & 1) {
+          if (!jn_s[i]) { jn_s[i] = 1; jn_g[i] = 0; jn_salt++; JnMark; }
+        } else if (jn_s[i]) { jn_s[i] = 0; jn_salt--; JnMark; }
+      }
+    }
+    if (!jn_hold && jn_pop && Ticks >= jn_next) {
+      jn_next = Ticks + jn_pace;
+      read = JnNight;
+      JnTally;
+    }
+    if (read) {
+      if (!jn_pop) { Snd(587); Sleep(90); Snd(784); Sleep(160); }
+      else if (jn_per == 1) { Snd(196); Sleep(160); Snd(147); Sleep(220); }
+      else { Snd(330); Sleep(90); Snd(294); Sleep(90); Snd(330); Sleep(120); }
+      Snd(0);
+    }
+    Sleep(10);
+  }
+  DrawIt(0);
+  Snd(0);
+}

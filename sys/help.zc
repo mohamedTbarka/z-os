@@ -22,6 +22,7 @@ U0 Programs()
   "  Jadwal;    the table of a word, woven of knotted cord\n";
   "  Hjab;      the paper of a word, folded into a surface\n";
   "  Ldoun;     lead poured in water, melted by Ricci's flow\n";
+  "  Jnoun;     a name poured on the floor, left to the game of Life\n";
   Color(15, 0);
   "  The sun of knowledge, as Doutte read it (1909)\n";
   Color(7, 0);
@@ -208,6 +209,21 @@ U0 About(U8 *name)
     "  r  pour again        c  throw a cord round the lead\n";
     "  Space  hold the fire    Up, Down  more or less fire\n";
     "  Esc    leave\n";
+  } else if (!StrCmp(name, "Jnoun")) {
+    AbHead(name, "a name left to the game of Life");
+    "A name is poured on a floor of 80 x 50 tiles, a handful of\n";
+    "jnoun for each letter, in the colour of one of the seven\n";
+    "kings. Then Conway's rule runs: one with two or three\n";
+    "neighbours stays, an empty tile with three is taken. The\n";
+    "fate is read when a floor comes back: nothing left (undone),\n";
+    "the same floor (a tqaf), or a return every p nights. No rule\n";
+    "tells it without running the room: Life can run any program.\n";
+    "The room has walls: a glider sets there as a block.\n\n";
+    "  letters  the name      Enter  pour again\n";
+    "  Space    hold; Right is then one night\n";
+    "  Up, Down the pace      -  sweep the salt\n";
+    "  Mouse    lay salt; the right button lifts it\n";
+    "  Fate(\"m7md\");  the fate in words, without the picture\n";
   } else if (!StrCmp(name, "Hjab")) {
     AbHead(name, "the paper of a word, folded and sewn");
     "A hjab is a paper written, folded with the writing inside\n";

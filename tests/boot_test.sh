@@ -102,6 +102,12 @@ say 'Nim("shams", "khalid");'
 expect "= 645   remainder by nine: 6"
 expect "attacker (the first) wins 40"
 
+# A name left to the game of Life: the same fate at every boot.
+say 'Fate("nwr");'
+expect "Night 11: it has set. A tqaf of 11"
+say 'Fate("khalid");'
+expect "From night 648 it returns every 6 nights"
+
 say 'Reboot;'
 sleep 1
 exit $status

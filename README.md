@@ -141,6 +141,20 @@ Programs to look at:
   the tqaf. A round drop of radius r lasts r^2/4, and the lowest curvature
   only rises (Hamilton): both are checked as it runs.
 
+- `Jnoun;` pours a name on a floor of 80 x 50 tiles and leaves it to
+  Conway's game of Life. Each letter throws a handful of jnoun, placed by
+  its abjad value and coloured for one of the seven kings of the djinn; a
+  newborn follows the king of most of its three parents, and today's king
+  takes the births no one wins. The colours never change who lives, so a
+  name has one fate: nothing left (the binding is undone), a floor that no
+  longer moves (a tqaf), or a floor that returns every p nights. The return
+  is found by comparing each night, tile by tile, with a floor kept at
+  nights 1, 2, 4, 8... (Brent). Salt laid with the mouse is a tile no jinn
+  takes, and it is the one thing that changes a fate. No rule reads every
+  fate without running it, since Life can carry out any computation and
+  nothing decides whether a program halts; this room has walls, so its
+  answer always comes. `Fate("m7md");` gives the fate in words.
+
 - `Hjab;` folds the paper of a word: a polygon whose sides the word sews
   together in pairs. The program finds which closed surface that makes
   (sphere, torus, Klein bottle, projective plane...) from its Euler
