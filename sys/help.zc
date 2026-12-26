@@ -23,6 +23,7 @@ U0 Programs()
   "  Hjab;      the paper of a word, folded into a surface\n";
   "  Ldoun;     lead poured in water, melted by Ricci's flow\n";
   "  Jnoun;     a name poured on the floor, left to the game of Life\n";
+  "  Chfa;      for Opal: the needle carries her under the ridge\n";
   Color(15, 0);
   "  The sun of knowledge, as Doutte read it (1909)\n";
   Color(7, 0);
@@ -224,6 +225,21 @@ U0 About(U8 *name)
     "  Up, Down the pace      -  sweep the salt\n";
     "  Mouse    lay salt; the right button lifts it\n";
     "  Fate(\"m7md\");  the fate in words, without the picture\n";
+  } else if (!StrCmp(name, "Chfa")) {
+    AbHead(name, "for Opal, a cat whose sugar stays high");
+    "Her sugar is followed minute by minute (Bergman), and the\n";
+    "insulin she can still make (Topp): it grows back between\n";
+    "100 and 250, and over 250, the ridge, the sugar burns it.\n";
+    "The needle carries her under the ridge; the dose is read\n";
+    "again every three days, as a vet does. A second cat, in\n";
+    "blue, starts elsewhere and closes on the same curve. The\n";
+    "seven kings keep the hours: 12 hours is 5 by seven, so\n";
+    "each holds the needle twice a week. Not a dose: a picture.\n\n";
+    "  n      take the needle away, or give it back\n";
+    "  l      the cat with nothing of her own left\n";
+    "  Enter  from the first day    Space  hold\n";
+    "  Up, Down  the pace\n";
+    "  Sugar(\"opal\");  the same in words, 120 days\n";
   } else if (!StrCmp(name, "Hjab")) {
     AbHead(name, "the paper of a word, folded and sewn");
     "A hjab is a paper written, folded with the writing inside\n";

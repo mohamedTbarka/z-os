@@ -155,6 +155,18 @@ Programs to look at:
   nothing decides whether a program halts; this room has walls, so its
   answer always comes. `Fate("m7md");` gives the fate in words.
 
+- `Chfa;` is for Opal, a cat of ten who takes insulin twice a day. Her
+  sugar is followed minute by minute with Bergman's minimal model, and the
+  insulin she can still make with the model of Topp: it grows back while
+  the sugar stays between 100 and 250, and over 250, the ridge, the sugar
+  burns it. The needle carries her under the ridge, with a dose read again
+  every three days as a vet reads it, until she holds 100 alone; `n` takes
+  the needle away and she goes back over. A second cat starts elsewhere
+  with the same insulin, and the gap between them obeys g' = -(p1 + X) g,
+  so it only shrinks: one curve, whatever the start. The seven kings keep
+  the hours, and since 12 hours is 5 by seven, each holds the needle twice
+  a week. It is a picture and not a dose. `Sugar("opal");` says it in words.
+
 - `Hjab;` folds the paper of a word: a polygon whose sides the word sews
   together in pairs. The program finds which closed surface that makes
   (sphere, torus, Klein bottle, projective plane...) from its Euler

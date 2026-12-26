@@ -1,0 +1,417 @@
+// Chfa (healing): for Opal, a cat of ten whose sugar no longer comes down
+// alone, and who takes insulin twice a day.
+//
+// Three things are followed minute by minute, in whole numbers:
+//     G   the sugar in her blood, in mg/dL
+//     X   what insulin is doing to it, from the needle and from her own
+//     B   how much of her own insulin she can still make (1 is all of it)
+// The sugar is Bergman's minimal model (1979):
+//     G' = p1.(450 - G) - X.G + meal
+// so with no insulin at all it climbs towards 450. Her own part is the
+// model of Topp and others (2000):
+//     B' = e.B.(G - 100).(250 - G)
+// Between 100 and 250 the cells that make insulin grow back. Over 250 the
+// sugar burns them (glucose toxicity), and under 100 they rest. That gives
+// two places where a cat can stay: at 100, holding it alone, and far over
+// 250 with nothing left. 250 is the ridge between them.
+//
+// So the needle does not have to carry her for ever: it has to carry her
+// under the ridge and keep her there while her own insulin grows back.
+// The dose here is changed as a vet changes it, every three days, from the
+// lowest and the highest sugar of those days. When she holds 100 with no
+// needle, vets call it remission; it happens in many cats, not in all, and
+// more often when the sugar is brought down early. Key l is the cat who has
+// nothing of her own left: the needle carries her every day, and she lives.
+//
+// A second cat is drawn in blue. She starts at 100 where Opal starts at
+// 420, and gets the same insulin. The gap g between them obeys
+//     g' = -(p1 + X).g
+// and p1 + X is never below p1, so the gap can only shrink: wherever the
+// sugar starts, there is one curve, and the two close on it like a ring.
+//
+// The seven kings keep the hours. The old count gives each hour to the next
+// planet, Saturn down to the Moon, and 24 is 3 by seven: that is why the
+// day after the Sun's is the Moon's, and the week is the star drawn three
+// by three. The needle comes every 12 hours, and 12 is 5 by seven, so it
+// walks the other star, two by two; 5 and 7 share nothing, so in a week
+// every king holds the needle exactly twice. Her own king is the one of her
+// name: its letters, added, by seven.
+//
+// The kings keep the hours. The insulin does the work: key n takes the
+// needle away, and she goes back over the ridge. The numbers are chosen for
+// the picture and fitted to no cat. It is not a dose: her vet reads her
+// real curve.
+I64 cf_g = 0, cf_g2 = 0, cf_s = 0, cf_x = 0, cf_q = 0, cf_b = 0, cf_dose = 1, cf_on = 1, cf_late = 0;
+I64 cf_day = 0, cf_m = 0, cf_nn = 0, cf_d0 = 0, cf_lo = 0, cf_hi = 0, cf_sum = 0, cf_mean = 420, cf_nad = 0, cf_phi = 0;
+I64 cf_cross = 0, cf_last = 0, cf_free = 0, cf_one = 0, cf_gap = 0, cf_king = 0, cf_now = -1, cf_was = -1, cf_ring = 0;
+I64 cf_held[7], cf_col[7], cf_hg[480], cf_h2[480], cf_hx[480], cf_hn = 0;
+I64 cf_dm[400], cf_dd[400], cf_db[400];
+I64 cf_sx = 0, cf_sy = 0;
+I64 cf_val[12], cf_nv = 0, cf_abj = 0, cf_name = 0, cf_hold = 0, cf_pace = 96;
+cf_name = MAlloc(24);
+
+// The letters of the name as abjad values, their sum, and her king.
+U0 CfName(U8 *name)
+{
+  I64 i = 0, v, d;
+  U8 *s = cf_name;
+  cf_nv = 0;
+  cf_abj = 0;
+  while (name[i] && i < 15) {
+    s[i] = name[i];
+    d = name[i + 1];
+    v = AbjadAt(name[i], d);
+    if (v & 1) { i++; s[i] = name[i]; }
+    v = v / 2;
+    if (v && cf_nv < 11) { cf_val[cf_nv] = v; cf_nv++; cf_abj += v; }
+    i++;
+  }
+  s[i] = 0;
+  cf_king = cf_abj % 7;
+}
+
+U0 CfStart(I64 late)
+{
+  I64 i;
+  cf_late = late;
+  cf_g = 430080;                    // 420 mg/dL, in 1024ths
+  cf_g2 = 102400;                   // the second cat: 100
+  cf_s = 0; cf_x = 0; cf_q = 0;
+  cf_b = 21474836;                  // 2 in 100 of her own, in 2^30ths
+  if (late) cf_b = 0;
+  cf_dose = 1; cf_on = 1;
+  cf_day = 0; cf_m = 0; cf_nn = 0;
+  cf_lo = 1000; cf_hi = 0; cf_sum = 0; cf_mean = 420; cf_nad = 1000; cf_phi = 0;
+  cf_cross = 0; cf_last = 0; cf_free = 0; cf_one = 0; cf_gap = 320; cf_now = -1; cf_was = -1; cf_ring = 0;
+  cf_hn = 0;
+  for (i = 0; i < 7; i++) cf_held[i] = 0;
+}
+
+// The end of a day: its mean is kept, and every third day the dose is read
+// again. One measure less if the sugar went under 80 or never passed 150;
+// one more if it never came down to 150.
+U0 CfDayEnd()
+{
+  cf_mean = cf_sum / 1440;
+  if (cf_day < 400) {
+    cf_dm[cf_day] = cf_mean;
+    cf_dd[cf_day] = cf_dose * cf_on;
+    cf_db[cf_day] = cf_b * 100 / 1073741824;
+  }
+  if (cf_lo < cf_nad) cf_nad = cf_lo;
+  if (cf_hi > cf_phi) cf_phi = cf_hi;
+  cf_day++;
+  cf_m = 0;
+  if (!cf_cross && cf_mean < 250) { cf_cross = cf_day; cf_ring = 1; }
+  if (cf_day % 3 == 0) {
+    if (cf_on) {
+      if ((cf_nad < 80 || cf_phi < 150) && cf_dose > 0) {
+        cf_dose--;
+        if (!cf_dose) cf_last = cf_day;
+      } else if (cf_nad > 150 && cf_dose < 12) {
+        cf_dose++;
+        cf_last = 0;
+        cf_free = 0;
+      }
+    }
+    cf_nad = 1000;
+    cf_phi = 0;
+  }
+  if (!cf_free && cf_on && !cf_dose && cf_last && cf_day - cf_last >= 14 && cf_mean < 130) { cf_free = cf_day; cf_ring = 2; }
+  cf_lo = 1000; cf_hi = 0; cf_sum = 0;
+}
+
+// One minute.
+U0 CfMin()
+{
+  I64 g, flow, sec = 0, ab, e;
+  if (cf_m % 720 == 0) {
+    // The hour of the needle, and of the meal that goes with it.
+    cf_was = cf_now;
+    cf_now = (cf_d0 + 4 * cf_nn) % 7;
+    cf_nn++;
+    if (cf_on && cf_dose) { cf_s += cf_dose * 524288; cf_held[cf_now]++; }
+    cf_q += 30720;
+  }
+  g = cf_g / 1024;
+  flow = cf_s / 480;                // the insulin under the skin, leaving in eight hours
+  cf_s -= flow;
+  if (g > 80) sec = cf_b * 550 * (g - 80) / 1073741824;
+  cf_x += (flow + sec - cf_x) / 40;
+  ab = cf_q / 45;
+  cf_q -= ab;
+  cf_g += (3146 * (460800 - cf_g) - cf_x * cf_g) / 1048576 + ab;
+  cf_g2 += (3146 * (460800 - cf_g2) - cf_x * cf_g2) / 1048576 + ab;
+  if (g < 250) cf_b += cf_b * (g - 100) * (250 - g) / 32400000;
+  else {
+    e = g - 250;
+    if (e > 100) e = 100;
+    cf_b -= cf_b * e / 2304000;
+  }
+  if (g < cf_lo) cf_lo = g;
+  if (g > cf_hi) cf_hi = g;
+  cf_sum += g;
+  cf_gap = (cf_g - cf_g2) / 1024;
+  if (cf_gap < 0) cf_gap = -cf_gap;
+  if (!cf_one && cf_gap < 1) cf_one = (cf_day * 1440 + cf_m) / 60 + 1;
+  if (cf_m % 6 == 0) {
+    e = cf_hn % 480;
+    cf_hg[e] = cf_g / 64;          // in sixteenths, fine enough for the ring
+    cf_h2[e] = cf_g2 / 64;
+    cf_hx[e] = cf_x;
+    cf_hn++;
+  }
+  cf_m++;
+  if (cf_m == 1440) CfDayEnd;
+}
+
+// In words, without the picture: 120 days.
+U0 Sugar(U8 *name)
+{
+  I64 i;
+  CfName(name);
+  cf_d0 = WeekDay;
+  CfStart(0);
+  Color(14, 0); "The sugar of %s\n", cf_name;
+  Color(7, 0); " ";
+  for (i = 0; i < cf_nv; i++) " %d", cf_val[i];
+  "  = %d\n", cf_abj;
+  if (cf_nv) "  Her king is %s, of %s.\n", kg_name[cf_king], kg_day[cf_king];
+  while (cf_day < 120) CfMin;
+  Color(15, 0);
+  "  Day 1: 420, over the ridge of 250, where sugar burns her own insulin.\n";
+  if (cf_cross) "  Day %d: under the ridge. Her own insulin grows back.\n", cf_cross;
+  if (cf_free) "  Day %d: the last needle. Day 120: she holds %d alone.\n", cf_last, cf_mean;
+  else "  Day 120: %d, with %d measures at each needle.\n", cf_mean, cf_dose;
+  Color(7, 0);
+  "  A second cat, started at 100, is on the same curve by hour %d.\n", cf_one;
+  "  In a week each king holds the needle twice: 12 hours is 5 by seven.\n";
+  Color(8, 0);
+  "  A picture after Bergman and Topp, not a dose: her vet reads her curve.\n";
+  "  Chfa; shows it. There, n takes the needle away.\n";
+  Color(7, 0);
+}
+
+// Where a king sits on the ring of the hours: Saturn first, the Moon last.
+U0 CfSeat(I64 k, I64 cx, I64 cy, I64 r)
+{
+  I64 a = (3 + 3 * k) % 7 * 36000 / 7 - 9000;
+  cf_sx = cx + Cos(a) * r / 65536;
+  cf_sy = cy + Sin(a) * r / 65536;
+}
+
+U0 CfDraw(I64 w, I64 h)
+{
+  I64 px = w - 300, lw = w - 316, x0 = 8, y0 = 22, ch = (h - 76) / 2, cw, rw, i, k, n, x, y, ax, ay, bx, c, span;
+  I64 dim = RGB(2, 2, 3), cream = RGB(5, 5, 4), good = RGB(2, 5, 2), bad = RGB(5, 1, 1), gold = RGB(5, 4, 1), blue = RGB(1, 2, 5);
+  cf_col[0] = RGB(5, 4, 0); cf_col[1] = RGB(3, 4, 5); cf_col[2] = RGB(5, 1, 1); cf_col[3] = RGB(1, 3, 5);
+  cf_col[4] = RGB(1, 5, 2); cf_col[5] = RGB(5, 5, 5); cf_col[6] = RGB(4, 1, 5);
+  Rect(0, 0, w, h, RGB(0, 0, 1));
+  TlText(8, 6, "Chfa: for Opal. The needle carries her under the ridge", gold);
+  rw = ch;
+  if (rw > lw / 3) rw = lw / 3;
+  cw = lw - rw - 12;
+
+  // The last two days of her sugar, 0 to 500.
+  Rect(x0, y0, cw, ch, 0);
+  Rect(x0, y0 + ch - 150 * ch / 500, cw, 70 * ch / 500, RGB(0, 1, 0));
+  y = y0 + ch - 250 * ch / 500;
+  for (x = 0; x < cw; x += 6) Line(x0 + x, y, x0 + x + 2, y, bad);
+  Text(x0 + 4, y - 10, "250 the ridge", bad);
+  Text(x0 + 4, y0 + ch - 80 * ch / 500 + 2, "80 to 150", RGB(1, 3, 1));
+  n = cf_hn;
+  if (n > 480) n = 480;
+  for (i = 1; i < n; i++) {
+    k = (cf_hn - n + i) % 480;
+    c = (cf_hn - n + i - 1) % 480;
+    ax = x0 + (i - 1) * cw / 480;
+    bx = x0 + i * cw / 480;
+    Line(ax, y0 + ch - cf_h2[c] * ch / 8000, bx, y0 + ch - cf_h2[k] * ch / 8000, blue);
+    Line(ax, y0 + ch - cf_hg[c] * ch / 8000, bx, y0 + ch - cf_hg[k] * ch / 8000, cream);
+  }
+  Text(x0 + cw - 132, y0 + 2, "the last two days", dim);
+
+  // The ring: sugar across, insulin at work upward, drawn as wide as the
+  // two days need. Every start closes on it.
+  bx = x0 + cw + 12;
+  Rect(bx, y0, rw, ch, 0);
+  ax = 100000000; ay = 0; x = 100000000; y = 0;
+  for (i = 0; i < n; i++) {
+    k = (cf_hn - n + i) % 480;
+    if (cf_hg[k] < ax) ax = cf_hg[k];
+    if (cf_hg[k] > ay) ay = cf_hg[k];
+    if (cf_h2[k] < ax) ax = cf_h2[k];
+    if (cf_h2[k] > ay) ay = cf_h2[k];
+    if (cf_hx[k] < x) x = cf_hx[k];
+    if (cf_hx[k] > y) y = cf_hx[k];
+  }
+  ay = ay - ax + 1;
+  y = y - x + 1;
+  for (i = 0; i < n; i++) {
+    k = (cf_hn - n + i) % 480;
+    span = y0 + ch - 12 - (cf_hx[k] - x) * (ch - 30) / y;
+    c = RGB(1 + i * 4 / n, 1 + i * 4 / n, 1 + i * 3 / n);
+    Rect(bx + 8 + (cf_h2[k] - ax) * (rw - 18) / ay, span, 2, 2, blue);
+    Rect(bx + 8 + (cf_hg[k] - ax) * (rw - 18) / ay, span, 2, 2, c);
+  }
+  Text(bx + 4, y0 + 2, "the ring", dim);
+
+  // Every day since the first: the mean of her sugar, the needle, her own.
+  y = y0 + ch + 14;
+  Rect(x0, y, lw, ch, 0);
+  span = 60;
+  while (span < cf_day + 1) span = span * 2;
+  ay = y + ch - 250 * ch / 500;
+  for (x = 0; x < lw; x += 6) Line(x0 + x, ay, x0 + x + 2, ay, bad);
+  ay = y + ch - 100 * ch / 500;
+  for (x = 0; x < lw; x += 6) Line(x0 + x, ay, x0 + x + 1, ay, RGB(1, 3, 1));
+  n = cf_day;
+  if (n > 400) n = 400;
+  for (i = 0; i < n; i++) {
+    ax = x0 + i * lw / span;
+    bx = x0 + (i + 1) * lw / span - ax;
+    if (bx < 1) bx = 1;
+    Rect(ax, y + ch - cf_dd[i] * ch / 40, bx, cf_dd[i] * ch / 40, RGB(3, 2, 0));
+    Rect(ax, y + ch - cf_db[i] * ch / 500, bx, 2, good);
+    Rect(ax, y + ch - cf_dm[i] * ch / 500, bx, 2, cream);
+  }
+  x = TlText(x0 + lw - 268, y + 2, "sugar ", cream);
+  x = TlText(x, y + 2, "needle ", RGB(4, 3, 0));
+  TlText(x, y + 2, "her own, by the day", good);
+
+  // The page on the right.
+  x = TlText(px, 24, cf_name, cream);
+  x = TlText(x, 24, "   abjad ", dim);
+  TlInt(x, 24, cf_abj, cream);
+  x = TlText(px, 36, "Her king: ", dim);
+  TlText(x, 36, kg_name[cf_king], cf_col[cf_king]);
+  x = TlText(px, 50, "Day ", dim);
+  x = TlInt(x, 50, cf_day + 1, cream);
+  x = TlText(x, 50, ", ", dim);
+  x = TlText(x, 50, kg_day[(cf_d0 + cf_day) % 7], dim);
+  x = TlText(px, 62, "Sugar ", dim);
+  x = TlInt(x, 62, cf_g / 1024, cream);
+  x = TlText(x, 62, "   her own ", dim);
+  k = cf_b * 100 / 1073741824;
+  if (k > 100) k = 100;
+  x = TlInt(x, 62, k, good);
+  TlText(x, 62, " in 100", dim);
+  x = TlText(px, 74, "Needle: ", dim);
+  if (!cf_dose) TlText(x, 74, "none needed", good);
+  else if (!cf_on) TlText(x, 74, "taken away", bad);
+  else { x = TlInt(x, 74, cf_dose, gold); TlText(x, 74, " measures, twice a day", dim); }
+
+  // The seven kings and the needles each has held.
+  for (i = 0; i < 7; i++) {
+    y = 92 + i * 11;
+    Rect(px, y + 1, 6, 6, cf_col[i]);
+    c = dim;
+    if (i == cf_now) c = cream;
+    x = TlText(px + 10, y, kg_name[i], c);
+    if (i == cf_king) TlText(x + 4, y, "*", gold);
+    if (cf_held[i]) TlInt(px + 120, y, cf_held[i], cream);
+  }
+  // The ring of the hours: the week three by three, the needle two by two.
+  ax = px + 222; ay = 128;
+  for (i = 0; i < 7; i++) {
+    CfSeat(i, ax, ay, 34);
+    x = cf_sx; y = cf_sy;
+    CfSeat((i + 1) % 7, ax, ay, 34);
+    Line(x, y, cf_sx, cf_sy, RGB(1, 1, 2));
+  }
+  for (i = 0; i < 7; i++) {
+    CfSeat(i, ax, ay, 34);
+    x = cf_sx; y = cf_sy;
+    CfSeat((i + 4) % 7, ax, ay, 34);
+    c = RGB(2, 2, 1);
+    if (cf_free) c = gold;
+    Line(x, y, cf_sx, cf_sy, c);
+  }
+  if (cf_now >= 0 && cf_was >= 0) {
+    CfSeat(cf_was, ax, ay, 34);
+    x = cf_sx; y = cf_sy;
+    CfSeat(cf_now, ax, ay, 34);
+    Line(x, y, cf_sx, cf_sy, cream);
+  }
+  for (i = 0; i < 7; i++) {
+    CfSeat(i, ax, ay, 34);
+    Rect(cf_sx - 2, cf_sy - 2, 5, 5, cf_col[i]);
+  }
+
+  y = 178;
+  if (cf_now >= 0) {
+    x = TlText(px, y, "This needle's hour is ", dim);
+    TlText(x, y, kg_name[cf_now], cf_col[cf_now]);
+  }
+  y = 194;
+  if (!cf_on && cf_mean >= 250) {
+    TlText(px, y, "Without the needle she is back", bad);
+    TlText(px, y + 10, "over the ridge. n gives it back.", bad);
+  } else if (cf_free) {
+    x = TlText(px, y, "No needle since day ", good);
+    x = TlInt(x, y, cf_last, cream);
+    TlText(x, y, ":", good);
+    TlText(px, y + 10, "she holds 100 alone.", good);
+  } else if (cf_mean >= 250) {
+    TlText(px, y, "Over the ridge: the sugar burns", bad);
+    TlText(px, y + 10, "what is left of her own insulin.", bad);
+  } else if (cf_late) {
+    TlText(px, y, "Nothing of her own is left: the", gold);
+    TlText(px, y + 10, "needle carries her, and she lives.", gold);
+  } else {
+    x = TlText(px, y, "Under the ridge since day ", gold);
+    TlInt(x, y, cf_cross, cream);
+    TlText(px, y + 10, "Her own insulin grows back.", gold);
+  }
+  y = 220;
+  x = TlText(px, y, "The second cat is ", dim);
+  x = TlInt(x, y, cf_gap, blue);
+  TlText(x, y, " away.", dim);
+  if (cf_one) {
+    x = TlText(px, y + 10, "One curve since hour ", dim);
+    TlInt(x, y + 10, cf_one, cream);
+  }
+  y = 246;
+  if (h > y + 96) {
+    TlText(px, y, "G' = p1.(450 - G) - X.G    Bergman", dim);
+    TlText(px, y + 10, "B' = e.B.(G - 100).(250 - G)  Topp", dim);
+    TlText(px, y + 20, "gap' = -(p1 + X).gap: only shrinks", dim);
+    TlText(px, y + 34, "12 hours is 5 by seven: each king", dim);
+    TlText(px, y + 44, "holds the needle twice a week.", dim);
+    TlText(px, y + 58, "A picture, not a dose: her vet", RGB(3, 3, 2));
+    TlText(px, y + 68, "reads her real curve.", RGB(3, 3, 2));
+  }
+  if (cf_hold) TlText(px, h - 34, "Held.", cream);
+  Text(8, h - 22, "n: take the needle away, or give it back   l: nothing of her own left", dim);
+  Text(8, h - 10, "Enter: from the first day   Space: hold   Up, Down: pace   Esc", dim);
+}
+
+U0 Chfa()
+{
+  I64 k, i;
+  Program("Chfa");
+  Cls;
+  CfName("opal");
+  cf_d0 = WeekDay;
+  cf_hold = 0;
+  CfStart(0);
+  DrawIt(&CfDraw);
+  while (1) {
+    k = KeyHit;
+    if (k == 27) break;
+    if (k == 10) CfStart(0);
+    else if (k == 'l') CfStart(!cf_late);
+    else if (k == 'n') cf_on = !cf_on;
+    else if (k == ' ') cf_hold = !cf_hold;
+    else if (k == 128) { if (cf_pace < 768) cf_pace = cf_pace * 2; }
+    else if (k == 129) { if (cf_pace > 3) cf_pace = cf_pace / 2; }
+    if (!cf_hold && cf_day < 400)
+      for (i = 0; i < cf_pace; i++) CfMin;
+    if (cf_ring == 1) { Snd(392); Sleep(90); Snd(523); Sleep(140); Snd(0); }
+    else if (cf_ring == 2) { Snd(523); Sleep(90); Snd(659); Sleep(90); Snd(784); Sleep(220); Snd(0); }
+    cf_ring = 0;
+    Sleep(10);
+  }
+  DrawIt(0);
+  Snd(0);
+}

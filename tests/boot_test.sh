@@ -108,6 +108,12 @@ expect "Night 11: it has set. A tqaf of 11"
 say 'Fate("khalid");'
 expect "From night 648 it returns every 6 nights"
 
+# A sugar followed for 120 days: the same days at every boot.
+say 'Sugar("opal");'
+expect "= 39"
+expect "Day 4: under the ridge"
+expect "Day 27: the last needle. Day 120: she holds 100 alone"
+
 say 'Reboot;'
 sleep 1
 exit $status
