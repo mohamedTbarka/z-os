@@ -26,12 +26,14 @@ say() {
     printf '%s\r' "$1" >&3
 }
 
-# Wait up to 30 seconds for some text to come back.
+# Wait up to 30 seconds for some text to come back, or as many seconds as
+# the second argument says.
 expect() {
     tries=0
+    limit=$((${2:-30} * 10))
     until grep -qaF -- "$1" "$dir/out"; do
         tries=$((tries + 1))
-        if [ $tries -gt 300 ]; then
+        if [ $tries -gt $limit ]; then
             echo "FAIL  $1"
             status=1
             return
@@ -107,6 +109,16 @@ say 'Fate("nwr");'
 expect "Night 11: it has set. A tqaf of 11"
 say 'Fate("khalid");'
 expect "From night 648 it returns every 6 nights"
+
+# Life judged by Life: the gates measured on a floor of gliders, then ten
+# nights of a name's jadwal, 1368 meetings each. Slow without KVM.
+say 'Hukm("nwr");'
+expect "the messenger arrives   1000   nor"
+expect "Tuesday    al-Ahmar    XOR   0110"
+expect "Friday     al-Abyad    XNOR  1001"
+expect "Night 10 of the jadwal: nothing is left" 300
+expect "13680 meetings on the big floor, 438840 of its nights, for 360 verdicts"
+expect "Every verdict is the one the rule gives"
 
 # A sugar followed for 120 days: the same days at every boot.
 say 'Sugar("opal");'

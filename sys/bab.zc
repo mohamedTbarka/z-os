@@ -1,0 +1,584 @@
+// Bab: the gate. Conway's game of Life, judged by Conway's game of Life.
+//
+// A big floor of 62 x 72 tiles holds a king's gun (Gosper, 1970): every
+// thirty nights it sends a messenger, the five cells that walk, down the
+// diagonal. Jnoun are sent across its road on two lanes, a and b, as gliders
+// too. A jinn that meets a messenger is gone, and so is the messenger. Read
+// at the two ends, that one meeting is two gates at once:
+//     the messenger arrives      only if neither jinn came:   NOR(a, b)
+//     the jinn of lane a arrives only if b cleared his road:  AND(a, b)
+// NOR alone makes every other gate (Peirce, 1880; Sheffer, 1913). So the
+// seven gates of logic are given to the seven kings, one a day, and each is
+// measured on the floor before anything else: Sunday's gilder OR, Monday's
+// AND, Tuesday's red XOR, Wednesday's lightning NOT, Thursday's judge NOR,
+// Friday's white XNOR, Saturday's NAND. The pairing of kings and gates is
+// ours, not Doutte's.
+//
+// Then a name is written on a jadwal of 6 x 6 tiles, closed on itself like a
+// ring, each letter placing three jnoun by its abjad value. The jadwal lives
+// by Conway's rule, but nobody counts. Each tile is judged in seven sittings:
+// in six, the eight neighbours are weighed two by two until the living stand
+// first (a sorting network: the heavier of a pair is their OR, the lighter
+// their AND); in the seventh, Shamhurish reads the second, third and fourth
+// and gives the verdict:
+//     alive tomorrow = NOR(fourth, NOR(third, AND(alive, second)))
+// Every AND, OR and NOR of this is a meeting of gliders on the big floor:
+// 1368 of them for one night of the jadwal. Jnoun that walk decide the fate
+// of jnoun. The machine only carries each answer to the next meeting; in
+// Brice Due's metapixel (2006) Life carries them too, on a floor of 2048 x
+// 2048. And since the jadwal is Life again, it could hold a gun and gates of
+// its own: the stair has no last step.
+//
+// Each verdict is compared with the rule, counted the ordinary way, and the
+// count of disagreements is shown. It stays at zero.
+// Hukm("m7md"); does it in words.
+I64 bb_g[74], bb_n[74], bb_s0[74], bb_s1[74], bb_m0[74], bb_m1[74], bb_gun[36];
+I64 bb_mask = 0, bb_t = 0, bb_pn = 0, bb_t0 = 0, bb_ready = 0, bb_stage = -1, bb_cur = -1;
+I64 bb_pa[160], bb_pb[160], bb_pc[160], bb_ra[160], bb_rn[160], bb_kn[160];
+I64 bb_ci[18], bb_cj[18], bb_ch[18], bb_cl[18], bb_ls[7];
+I64 bb_v[288], bb_fl[36], bb_nx[36], bb_tv[36], bb_uv[36];
+I64 bb_tt[28], bb_and[4], bb_nor[4], bb_xor[4], bb_gate[7], bb_sit[7], bb_col[7];
+I64 bb_gen = 0, bb_cross = 0, bb_bad = 0, bb_tiles = 0, bb_fate = 0, bb_first = 0, bb_per = 0, bb_pop = 0;
+I64 bb_hist[80], bb_today = 0, bb_hold = 0, bb_sp = 1, bb_auto = 1, bb_la = 0, bb_ln = 0, bb_lat = -99, bb_lnt = -99;
+I64 bb_cs = 6, bb_jx = 0, bb_jy = 0, bb_f = 0, bb_walk = 0, bb_done = 0;
+I64 bb_nights[6];
+bb_mask = (1 << 62) - 1;
+bb_gun[0] = 48; bb_gun[1] = 48; bb_gun[10] = 112; bb_gun[11] = 136; bb_gun[12] = 260; bb_gun[13] = 260;
+bb_gun[14] = 32; bb_gun[15] = 136; bb_gun[16] = 112; bb_gun[17] = 32; bb_gun[20] = 28; bb_gun[21] = 28;
+bb_gun[22] = 34; bb_gun[24] = 99; bb_gun[34] = 12; bb_gun[35] = 12;
+bb_nights[0] = 1; bb_nights[1] = 2; bb_nights[2] = 6; bb_nights[3] = 30; bb_nights[4] = 150; bb_nights[5] = 600;
+// The gates of the kings, Sunday first, and the king of each sitting: the week
+// from Friday, so that the seventh is Thursday's, Shamhurish the judge.
+bb_gate[0] = "OR"; bb_gate[1] = "AND"; bb_gate[2] = "XOR"; bb_gate[3] = "NOT";
+bb_gate[4] = "NOR"; bb_gate[5] = "XNOR"; bb_gate[6] = "NAND";
+bb_sit[0] = 5; bb_sit[1] = 6; bb_sit[2] = 0; bb_sit[3] = 1; bb_sit[4] = 2; bb_sit[5] = 3; bb_sit[6] = 4;
+
+// The sorting network of eight (nineteen pairs in six sittings; one is not
+// needed for the second, third and fourth). ch: the heavier is kept, cl: the
+// lighter is.
+U0 BbC(I64 k, I64 i, I64 j, I64 hi, I64 lo) { bb_ci[k] = i; bb_cj[k] = j; bb_ch[k] = hi; bb_cl[k] = lo; }
+BbC(0, 0, 2, 1, 1);  BbC(1, 1, 3, 1, 1);  BbC(2, 4, 6, 1, 1);  BbC(3, 5, 7, 1, 1);
+BbC(4, 0, 4, 1, 1);  BbC(5, 1, 5, 1, 1);  BbC(6, 2, 6, 1, 1);  BbC(7, 3, 7, 1, 1);
+BbC(8, 0, 1, 0, 1);  BbC(9, 2, 3, 1, 1);  BbC(10, 4, 5, 1, 1); BbC(11, 6, 7, 1, 0);
+BbC(12, 2, 4, 1, 1); BbC(13, 3, 5, 1, 0);
+BbC(14, 1, 4, 1, 1); BbC(15, 3, 6, 1, 0);
+BbC(16, 1, 2, 1, 1); BbC(17, 3, 4, 1, 0);
+bb_ls[0] = 0; bb_ls[1] = 4; bb_ls[2] = 8; bb_ls[3] = 12; bb_ls[4] = 14; bb_ls[5] = 16; bb_ls[6] = 18;
+
+// ---- the big floor: one I64 a row, a bit a tile ----
+U0 BbNew()
+{
+  I64 y;
+  for (y = 0; y < 74; y++) bb_g[y] = 0;
+  for (y = 0; y < 36; y++) bb_g[y + 1] = bb_gun[y];
+  bb_t = 0;
+  bb_pn = 0;
+  bb_ready = 0;
+  bb_cur = -1;
+  bb_lat = -99;
+  bb_lnt = -99;
+}
+
+// A jinn set down at (x, y), walking up and to the right.
+U0 BbPut(I64 x, I64 y)
+{
+  bb_g[y + 1] |= 6 << x;
+  bb_g[y + 2] |= 5 << x;
+  bb_g[y + 3] |= 4 << x;
+}
+
+// One night of the big floor. The three tiles above, the three below and the
+// two beside are added as bits, a whole row at a time; a tile lives on if
+// the sum is three, or two and it was alive.
+U0 BbStep()
+{
+  I64 y, r, l, q, a0, a1, c0, c1, b0, b1, x0, k0, p, gg, p2, g2;
+  for (y = 1; y <= 72; y++) {
+    r = bb_g[y];
+    l = (r << 1) & bb_mask;
+    q = r >> 1;
+    bb_s0[y] = l ^ r ^ q;
+    bb_s1[y] = (l & r) | (l & q) | (r & q);
+    bb_m0[y] = l ^ q;
+    bb_m1[y] = l & q;
+  }
+  bb_s0[0] = 0; bb_s1[0] = 0; bb_s0[73] = 0; bb_s1[73] = 0;
+  for (y = 1; y <= 72; y++) {
+    a0 = bb_s0[y - 1]; a1 = bb_s1[y - 1];
+    c0 = bb_s0[y + 1]; c1 = bb_s1[y + 1];
+    b0 = bb_m0[y]; b1 = bb_m1[y];
+    x0 = a0 ^ c0 ^ b0;
+    k0 = (a0 & c0) | (a0 & b0) | (c0 & b0);
+    p = a1 ^ c1; gg = a1 & c1;
+    p2 = b1 ^ k0; g2 = b1 & k0;
+    bb_n[y] = (p ^ p2) & ~(gg | g2) & (x0 | bb_g[y]) & bb_mask;
+  }
+  for (y = 1; y <= 72; y++) bb_g[y] = bb_n[y];
+}
+
+// Whoever stands in the five tiles by five at (x, y) is received, and taken
+// off the floor: 1 if someone was there.
+I64 BbBox(I64 x, I64 y)
+{
+  I64 m = 31 << x, v = 0, i;
+  for (i = y + 1; i < y + 6; i++) {
+    v |= bb_g[i] & m;
+    bb_g[i] &= ~m;
+  }
+  if (v) return 1;
+  return 0;
+}
+
+// ---- the jadwal ----
+I64 BbRule(I64 c)
+{
+  I64 x = c % 6, y = c / 6, dx, dy, n = 0;
+  for (dy = 5; dy <= 7; dy++)
+    for (dx = 5; dx <= 7; dx++)
+      if (dx != 6 || dy != 6) n += bb_fl[(y + dy) % 6 * 6 + (x + dx) % 6];
+  if (n == 3) return 1;
+  if (n == 2 && bb_fl[c]) return 1;
+  return 0;
+}
+
+I64 BbWord()
+{
+  I64 c, w = 0;
+  bb_pop = 0;
+  for (c = 0; c < 36; c++) if (bb_fl[c]) { w |= 1 << c; bb_pop++; }
+  return w;
+}
+
+// A sitting is opened: the pairs it weighs are lined up, one meeting each.
+U0 BbOpen()
+{
+  I64 c, k, n = 0, L, x, y, dx, dy, i;
+  if (bb_stage == 0) {
+    for (c = 0; c < 36; c++) {
+      x = c % 6; y = c / 6; i = 0;
+      for (dy = 5; dy <= 7; dy++)
+        for (dx = 5; dx <= 7; dx++)
+          if (dx != 6 || dy != 6) { bb_v[c * 8 + i] = bb_fl[(y + dy) % 6 * 6 + (x + dx) % 6]; i++; }
+    }
+  }
+  if (bb_stage < 12) {
+    L = bb_stage / 2;
+    for (c = 0; c < 36; c++)
+      for (k = bb_ls[L]; k < bb_ls[L + 1]; k++) {
+        if (bb_stage & 1) {
+          if (bb_ch[k]) { bb_pa[n] = 0; bb_pb[n] = bb_kn[(c * (bb_ls[L + 1] - bb_ls[L])) + k - bb_ls[L]]; bb_pc[n] = c; n++; }
+        } else {
+          bb_pa[n] = bb_v[c * 8 + bb_ci[k]];
+          bb_pb[n] = bb_v[c * 8 + bb_cj[k]];
+          bb_pc[n] = c;
+          n++;
+        }
+      }
+  } else {
+    for (c = 0; c < 36; c++) {
+      if (bb_stage == 12) { bb_pa[c] = bb_fl[c]; bb_pb[c] = bb_v[c * 8 + 1]; }
+      else if (bb_stage == 13) { bb_pa[c] = bb_v[c * 8 + 2]; bb_pb[c] = bb_tv[c]; }
+      else { bb_pa[c] = bb_v[c * 8 + 3]; bb_pb[c] = bb_uv[c]; }
+      bb_pc[c] = c;
+    }
+    n = 36;
+  }
+  bb_pn = n;
+  bb_t0 = bb_t;
+  while (bb_t0 % 30 != 28 || bb_t0 < bb_ready) bb_t0++;
+}
+
+// The measure of the gates, before the jadwal: three rounds, stages -3 to -1.
+U0 BbLesson()
+{
+  I64 k, n = 0;
+  if (bb_stage == -3) {
+    for (k = 0; k < 4; k++) { bb_pa[k] = k / 2; bb_pb[k] = k & 1; }
+    n = 4;
+  } else if (bb_stage == -2) {
+    bb_pa[0] = 0; bb_pb[0] = 0; bb_pa[1] = 0; bb_pb[1] = 1;
+    for (k = 0; k < 4; k++) {
+      bb_pa[2 + k] = 0;         bb_pb[2 + k] = bb_nor[k];
+      bb_pa[6 + k] = 0;         bb_pb[6 + k] = bb_and[k];
+      bb_pa[10 + k] = bb_and[k]; bb_pb[10 + k] = bb_nor[k];
+    }
+    n = 14;
+  } else {
+    for (k = 0; k < 4; k++) { bb_pa[k] = 0; bb_pb[k] = bb_xor[k]; }
+    n = 4;
+  }
+  for (k = 0; k < n; k++) bb_pc[k] = -1;
+  bb_pn = n;
+  bb_t0 = bb_t;
+  while (bb_t0 % 30 != 28 || bb_t0 < bb_ready) bb_t0++;
+}
+
+// The last messenger of a sitting has been read: the answers are carried on.
+U0 BbClose()
+{
+  I64 c, k, n = 0, L, w, i;
+  bb_cross += bb_pn;
+  if (bb_stage == -3) {
+    for (k = 0; k < 4; k++) { bb_and[k] = bb_ra[k]; bb_nor[k] = bb_rn[k]; bb_tt[4 + k] = bb_ra[k]; bb_tt[16 + k] = bb_rn[k]; }
+  } else if (bb_stage == -2) {
+    bb_tt[12] = bb_rn[0]; bb_tt[13] = bb_rn[1]; bb_tt[14] = -1; bb_tt[15] = -1;
+    for (k = 0; k < 4; k++) { bb_tt[k] = bb_rn[2 + k]; bb_tt[24 + k] = bb_rn[6 + k]; bb_xor[k] = bb_rn[10 + k]; bb_tt[8 + k] = bb_rn[10 + k]; }
+  } else if (bb_stage == -1) {
+    for (k = 0; k < 4; k++) bb_tt[20 + k] = bb_rn[k];
+    bb_done = 1;
+  } else if (bb_stage < 12) {
+    L = bb_stage / 2;
+    for (c = 0; c < 36; c++)
+      for (k = bb_ls[L]; k < bb_ls[L + 1]; k++) {
+        if (bb_stage & 1) {
+          if (bb_ch[k]) { bb_v[c * 8 + bb_ci[k]] = bb_rn[n]; n++; }
+        } else {
+          if (bb_cl[k]) bb_v[c * 8 + bb_cj[k]] = bb_ra[n];
+          bb_kn[n] = bb_rn[n];
+          n++;
+        }
+      }
+  } else if (bb_stage == 12) {
+    for (c = 0; c < 36; c++) bb_tv[c] = bb_ra[c];
+  } else if (bb_stage == 13) {
+    for (c = 0; c < 36; c++) bb_uv[c] = bb_rn[c];
+  } else {
+    for (c = 0; c < 36; c++) {
+      bb_nx[c] = bb_rn[c];
+      bb_tiles++;
+      if (bb_nx[c] != BbRule(c)) bb_bad++;
+    }
+    for (c = 0; c < 36; c++) bb_fl[c] = bb_nx[c];
+    bb_gen++;
+    w = BbWord;
+    if (!bb_fate) {
+      for (i = 0; i < bb_gen && i < 80; i++)
+        if (bb_hist[i] == w) { bb_first = i; bb_per = bb_gen - i; bb_fate = 3; break; }
+      if (!bb_pop) bb_fate = 1;
+      else if (bb_fate == 3 && bb_per == 1) bb_fate = 2;
+      if (bb_gen < 80) bb_hist[bb_gen] = w;
+      if (bb_fate) bb_done = 2;
+    }
+    bb_stage = -1;
+  }
+  bb_pn = 0;
+  bb_cur = -1;
+  bb_stage++;
+  if (bb_stage < 0) BbLesson;
+  else if (bb_pop) BbOpen;
+  else { bb_stage = -1; if (!bb_fate) { bb_fate = 1; bb_done = 2; } }
+}
+
+// One night: the jnoun due are sent, the two ends are read, the floor moves.
+U0 BbNight()
+{
+  I64 d, s;
+  if (bb_pn) {
+    d = bb_t - bb_t0;
+    if (d >= 0 && d % 30 == 0 && d / 30 < bb_pn) {
+      bb_cur = d / 30;
+      if (bb_pb[d / 30]) BbPut(10, 58);
+    }
+    d = bb_t - bb_t0 - 96;
+    if (d >= 0 && d % 30 == 0 && d / 30 < bb_pn) if (bb_pa[d / 30]) BbPut(34, 64);
+  }
+  if (bb_t % 30 == 1) {
+    s = BbBox(48, 49);
+    d = bb_t - bb_t0 - 153;
+    if (bb_pn && d >= 0 && d / 30 < bb_pn) { bb_ra[d / 30] = s; bb_la = s; bb_lat = bb_t; }
+  }
+  if (bb_t % 30 == 29) {
+    s = BbBox(53, 66);
+    d = bb_t - bb_t0 - 181;
+    if (bb_pn && d >= 0 && d / 30 < bb_pn) {
+      bb_rn[d / 30] = s; bb_ln = s; bb_lnt = bb_t;
+      if (d / 30 == bb_pn - 1) { BbStep; bb_t++; BbClose; return; }
+    }
+  }
+  BbStep;
+  bb_t++;
+}
+
+// A new judgment of the jadwal as it stands: whoever is still on the road
+// is let through before the first sitting.
+U0 BbJudge()
+{
+  I64 i;
+  bb_gen = 0; bb_fate = 0; bb_first = 0; bb_per = 0; bb_bad = 0; bb_tiles = 0; bb_cross = 0;
+  for (i = 0; i < 80; i++) bb_hist[i] = -1;
+  bb_hist[0] = BbWord;
+  bb_pn = 0;
+  bb_cur = -1;
+  bb_ready = bb_t + 240;
+  bb_done = 0;
+  if (bb_tt[4] < 0) { bb_stage = -3; BbLesson; }
+  else if (bb_pop) { bb_stage = 0; BbOpen; }
+  else { bb_stage = -1; bb_fate = 1; }
+}
+
+// The name on the jadwal: each letter places three jnoun by its value.
+U0 BbSeed()
+{
+  I64 c, k, j, v;
+  for (c = 0; c < 36; c++) bb_fl[c] = 0;
+  for (k = 0; k < jn_nv; k++) {
+    v = jn_val[k];
+    for (j = 0; j < 3; j++) bb_fl[(v + j * (v % 5 + 1) * 7 + k * 11) % 36] = 1;
+  }
+  bb_walk = 0;
+}
+
+// The one who walks, in place of a name.
+U0 BbWalker()
+{
+  I64 c;
+  for (c = 0; c < 36; c++) bb_fl[c] = 0;
+  bb_fl[1] = 1; bb_fl[8] = 1; bb_fl[12] = 1; bb_fl[13] = 1; bb_fl[14] = 1;
+  bb_walk = 1;
+}
+
+U0 BbFate()
+{
+  if (bb_fate == 1) "  Night %d of the jadwal: nothing is left. The binding is undone.\n", bb_gen;
+  else if (bb_fate == 2) "  Night %d of the jadwal: it has set. A tqaf of %d, still for ever.\n", bb_first, bb_pop;
+  else "  From night %d the jadwal returns every %d nights, as one who is taken.\n", bb_first, bb_per;
+}
+
+U0 Hukm(U8 *name)
+{
+  I64 i, k;
+  bb_today = WeekDay;
+  JnName(name);
+  Color(14, 0); "The judgment of %s\n", name;
+  Color(7, 0); " ";
+  for (i = 0; i < jn_nv; i++) " %d", jn_val[i];
+  "  = %d\n", jn_sum;
+  if (!jn_nv) { Color(8, 0); "  No letter in it has a value: nothing to judge.\n"; Color(7, 0); return; }
+  BbNew;
+  for (i = 0; i < 28; i++) bb_tt[i] = -1;
+  BbSeed;
+  BbJudge;
+  while (bb_done != 1 && bb_t < 4000) BbNight;
+  Color(8, 0); "  One meeting of gliders, read at both ends for a b = 00 01 10 11:\n";
+  Color(7, 0); "    the jinn of a arrives   ";
+  for (k = 0; k < 4; k++) "%d", bb_and[k];
+  "   and\n    the messenger arrives   ";
+  for (k = 0; k < 4; k++) "%d", bb_nor[k];
+  "   nor\n";
+  Color(8, 0); "  The seven gates, each made of that meeting and measured:\n";
+  for (i = 0; i < 7; i++) {
+    Color(7, 0); "    %-10s %-11s %-5s ", kg_day[i], kg_name[i], bb_gate[i];
+    for (k = 0; k < 4; k++) if (bb_tt[i * 4 + k] >= 0) "%d", bb_tt[i * 4 + k];
+    "\n";
+  }
+  bb_cross = 0;
+  while (!bb_fate && bb_gen < 60) BbNight;
+  Color(15, 0);
+  if (!bb_fate) "  Sixty nights of the jadwal, and no answer yet.\n";
+  else BbFate;
+  Color(7, 0);
+  "  %d meetings on the big floor, %d of its nights, for %d verdicts.\n", bb_cross, bb_t, bb_tiles;
+  if (bb_bad) "  %d verdicts differ from the rule.\n", bb_bad;
+  else "  Every verdict is the one the rule gives.\n";
+  Color(8, 0);
+  "  Bab; shows the floor, the seven sittings and the kings.\n";
+  Color(7, 0);
+}
+
+U0 BbDraw(I64 w, I64 h)
+{
+  I64 cs = (h - 40) / 72, x, y, r, c, d, px, py, i, k, s, ts, dim = RGB(2, 2, 3), cream = RGB(5, 5, 4), king, jinn = RGB(5, 5, 4);
+  U8 *name = jn_buf;
+  bb_f++;
+  if (cs > (w - 520) / 62) cs = (w - 520) / 62;
+  if (cs < 2) cs = 2;
+  bb_cs = cs;
+  bb_col[0] = RGB(5, 4, 0); bb_col[1] = RGB(3, 4, 5); bb_col[2] = RGB(5, 1, 1); bb_col[3] = RGB(1, 3, 5);
+  bb_col[4] = RGB(1, 5, 2); bb_col[5] = RGB(5, 5, 5); bb_col[6] = RGB(4, 1, 5);
+  king = bb_col[bb_today];
+  if (bb_today == 5) jinn = RGB(5, 3, 1);
+  Rect(0, 0, w, h, RGB(0, 0, 1));
+  TlText(8, 6, "Bab: the gate. Jnoun that walk judge the jnoun of a name", RGB(5, 4, 1));
+  Rect(6, 22, 62 * cs + 4, 72 * cs + 4, RGB(2, 1, 1));
+  Rect(8, 24, 62 * cs, 72 * cs, 0);
+  // the two ends, lit for a moment when someone is received
+  c = dim; if (bb_t - bb_lat < 20 && bb_la) c = jinn;
+  ShBox(8 + 48 * cs, 24 + 49 * cs, 5 * cs, 5 * cs, c);
+  TlText(8 + 48 * cs - 28, 24 + 50 * cs, "AND", c);
+  c = dim; if (bb_t - bb_lnt < 20 && bb_ln) c = king;
+  ShBox(8 + 53 * cs, 24 + 66 * cs, 5 * cs, 5 * cs, c);
+  TlText(8 + 53 * cs - 28, 24 + 67 * cs, "NOR", c);
+  TlText(8 + 6 * cs, 24 + 61 * cs, "b", jinn);
+  TlText(8 + 30 * cs, 24 + 67 * cs, "a", jinn);
+  TlText(8 + 14 * cs, 24 + 2 * cs, kg_name[bb_today], king);
+  TlText(8 + 14 * cs, 24 + 2 * cs + 12, "a glider every 30 nights", dim);
+  d = cs - (cs > 3);
+  for (y = 0; y < 72; y++) {
+    r = bb_g[y + 1];
+    if (r) {
+      for (x = 0; x < 62; x++)
+        if ((r >> x) & 1) {
+          c = jinn;
+          k = y - x - 14;
+          if (y < 37 && x < 12) c = king;
+          else if (k > -4 && k < 4) c = king;
+          Rect(8 + x * cs, 24 + y * cs, d, d, c);
+        }
+    }
+  }
+  // the page
+  px = 8 + 62 * cs + 18;
+  py = 26;
+  x = TlText(px, py, "name ", dim);
+  if (bb_walk) x = TlText(x, py, "the one who walks", cream);
+  else {
+    name[jn_len] = 0;
+    for (i = 0; i < jn_len; i++) name[i] = jn_in[i];
+    x = TlText(x, py, name, cream);
+    if (bb_f / 20 & 1) Rect(x + 1, py, 6, 8, cream);
+    x = TlText(x + 12, py, "= ", dim);
+    x = TlInt(x, py, jn_sum, cream);
+  }
+  py += 14;
+  ts = 16;
+  bb_jx = px; bb_jy = py;
+  Rect(px - 2, py - 2, 6 * ts + 3, 6 * ts + 3, RGB(2, 1, 1));
+  for (c = 0; c < 36; c++) {
+    k = RGB(0, 0, 0);
+    if (bb_fl[c]) k = cream;
+    Rect(px + c % 6 * ts, py + c / 6 * ts, ts - 1, ts - 1, k);
+  }
+  if (bb_stage >= 0 && bb_cur >= 0 && bb_cur < bb_pn) {
+    c = bb_pc[bb_cur];
+    if (c >= 0) ShBox(px + c % 6 * ts - 1, py + c / 6 * ts - 1, ts, ts, bb_col[bb_sit[bb_stage / 2 * (bb_stage < 12) + 6 * (bb_stage >= 12)]]);
+  }
+  x = px + 6 * ts + 14;
+  TlText(x, py, "the jadwal, a ring of 36", dim);
+  y = TlText(x, py + 13, "night ", dim); TlInt(y, py + 13, bb_gen, cream);
+  y = TlText(x, py + 25, "meetings ", dim); TlInt(y, py + 25, bb_cross, cream);
+  y = TlText(x, py + 37, "verdicts ", dim); TlInt(y, py + 37, bb_tiles, cream);
+  y = TlText(x, py + 49, "against the rule ", dim);
+  if (bb_bad) TlInt(y, py + 49, bb_bad, RGB(5, 1, 1)); else TlInt(y, py + 49, 0, RGB(3, 5, 3));
+  y = TlText(x, py + 61, "big floor night ", dim); TlInt(y, py + 61, bb_t, dim);
+  if (bb_fate == 1) TlText(x, py + 76, "undone: nothing is left", RGB(3, 5, 3));
+  else if (bb_fate == 2) { y = TlText(x, py + 76, "set: a tqaf of ", RGB(5, 3, 1)); TlInt(y, py + 76, bb_pop, RGB(5, 3, 1)); }
+  else if (bb_fate == 3) { y = TlText(x, py + 76, "taken: returns every ", RGB(5, 3, 1)); TlInt(y, py + 76, bb_per, RGB(5, 3, 1)); }
+  py += 6 * ts + 8;
+  // the seven sittings
+  TlText(px, py, "the seven sittings of a night", RGB(5, 4, 1));
+  py += 12;
+  for (i = 0; i < 7; i++) {
+    s = bb_sit[i];
+    k = dim;
+    c = 0;
+    if (bb_stage >= 0) {
+      if (i < 6 && bb_stage < 12 && bb_stage / 2 == i) c = 1;
+      if (i == 6 && bb_stage >= 12) c = 1;
+    }
+    if (c) { k = bb_col[s]; Rect(px - 6, py + 2, 3, 6, k); }
+    x = TlInt(px, py, i + 1, k);
+    x = TlText(x + 8, py, kg_name[s], k);
+    if (i < 6) {
+      x = TlText(px + 124, py, "weighs ", k);
+      x = TlInt(x, py, bb_ls[i + 1] - bb_ls[i], k);
+      TlText(x, py, " pairs a tile", k);
+    } else TlText(px + 124, py, "the verdict", k);
+    if (c && bb_pn && bb_cur >= 0) {
+      Rect(px + 290, py + 2, 80, 5, RGB(1, 1, 2));
+      Rect(px + 290, py + 2, 80 * (bb_cur + 1) / bb_pn, 5, k);
+    }
+    py += 11;
+  }
+  py += 5;
+  // the seven gates
+  TlText(px, py, "the seven gates, measured", RGB(5, 4, 1));
+  TlText(px + 250, py, "ab 00 01 10 11", dim);
+  py += 12;
+  for (i = 0; i < 7; i++) {
+    k = bb_col[i];
+    if (i != bb_today) k = RGB(3, 3, 3);
+    if (i == bb_today) Rect(px - 6, py + 2, 3, 6, bb_col[i]);
+    x = TlText(px, py, kg_day[i], k);
+    TlText(px + 84, py, kg_name[i], k);
+    TlText(px + 180, py, bb_gate[i], bb_col[i]);
+    for (c = 0; c < 4; c++) {
+      s = bb_tt[i * 4 + c];
+      if (i == 3) { if (c < 2) { if (s >= 0) TlInt(px + 274 + c * 48, py, s, cream); else TlText(px + 274 + c * 48, py, ".", dim); } }
+      else if (s >= 0) TlInt(px + 274 + c * 24, py, s, cream);
+      else TlText(px + 274 + c * 24, py, ".", dim);
+    }
+    py += 11;
+  }
+  py += 3;
+  if (bb_stage < 0 && !bb_fate) TlText(px, py, "first the gates are measured, one meeting at a time", jinn);
+  else if (py + 12 < h - 30) TlText(px, py, "alive tomorrow = NOR(4th, NOR(3rd, AND(alive, 2nd)))", cream);
+  y = h - 28;
+  TlText(px, y, "letters: a name  Enter: again  Left: the walker  mouse: a tile", dim);
+  x = TlText(px, y + 12, "Space: hold  Up Down: ", dim);
+  x = TlInt(x, y + 12, bb_nights[bb_sp], cream);
+  TlText(x, y + 12, " nights a look  Esc", dim);
+}
+
+U0 Bab()
+{
+  I64 k, i, x, y, b, was = 0, first = 1, seen = 0;
+  Program("Bab");
+  Cls;
+  bb_today = WeekDay;
+  for (i = 0; i < 28; i++) bb_tt[i] = -1;
+  bb_hold = 0;
+  bb_sp = 1;
+  bb_auto = 1;
+  BbNew;
+  JnName("m7md");
+  BbSeed;
+  BbJudge;
+  DrawIt(&BbDraw);
+  while (1) {
+    k = KeyHit;
+    if (k == 27) break;
+    if (k == 10) { if (bb_walk) BbWalker; else BbSeed; BbJudge; }
+    else if (k == ' ') bb_hold = !bb_hold;
+    else if (k == 128) { if (bb_sp < 5) bb_sp++; bb_auto = 0; }
+    else if (k == 129) { if (bb_sp > 0) bb_sp--; bb_auto = 0; }
+    else if (k == 130) { BbWalker; BbJudge; }
+    else if (k == 8) {
+      first = 0;
+      if (jn_len > 0) { jn_len--; JnRead; BbSeed; BbJudge; }
+    } else if (k > 32 && k < 127 && (first || jn_len < 15)) {
+      if (first) jn_len = 0;
+      first = 0;
+      jn_in[jn_len] = k;
+      jn_len++;
+      JnRead;
+      BbSeed;
+      BbJudge;
+    }
+    b = MsB & 1;
+    if (b && !was) {
+      x = MsX - bb_jx;
+      y = MsY - bb_jy;
+      if (x >= 0 && y >= 0 && x < 96 && y < 96) {
+        i = y / 16 * 6 + x / 16;
+        bb_fl[i] = !bb_fl[i];
+        BbJudge;
+      }
+    }
+    was = b;
+    // once the gates are measured the sittings begin, 150 nights a look: five
+    // messengers' time, so they stand still and only the missing ones move
+    if (bb_auto && bb_stage >= 0 && bb_sp < 4) bb_sp = 4;
+    if (!bb_hold) for (i = 0; i < bb_nights[bb_sp]; i++) BbNight;
+    if (bb_done == 2 && !seen) {
+      seen = 1;
+      if (bb_fate == 1) { Snd(587); Sleep(90); Snd(784); Sleep(160); }
+      else if (bb_fate == 2) { Snd(196); Sleep(160); Snd(147); Sleep(220); }
+      else { Snd(330); Sleep(90); Snd(294); Sleep(90); Snd(330); Sleep(120); }
+      Snd(0);
+    }
+    if (bb_done != 2) seen = 0;
+    Sleep(10);
+  }
+  DrawIt(0);
+  Snd(0);
+}

@@ -155,6 +155,21 @@ Programs to look at:
   nothing decides whether a program halts; this room has walls, so its
   answer always comes. `Fate("m7md");` gives the fate in words.
 
+- `Bab;` is the gate: Conway's game of Life judged by Conway's game of
+  Life. On a floor of 62 x 72 a king's gun (Gosper) sends a glider every
+  thirty nights, and jnoun cross its road as gliders on two lanes. A jinn
+  that meets a messenger is gone with him, so the messenger arrives only if
+  neither jinn came (NOR) and the jinn of the far lane only if the near one
+  cleared his road (AND). NOR makes every gate: the seven gates of logic
+  are given to the seven kings and measured on the floor. Then a name is
+  written on a jadwal of 6 x 6 tiles closed into a ring, which lives by
+  Conway's rule with no one counting: each tile is judged in seven
+  sittings, six of a sorting network that stands the living neighbours
+  first and Shamhurish's for the verdict, NOR(4th, NOR(3rd, AND(alive,
+  2nd))). That is 1368 meetings of gliders for one night of the jadwal,
+  and every verdict is compared with the rule. The machine only carries
+  each answer to the next meeting. `Hukm("m7md");` says it in words.
+
 - `Chfa;` is for Opal, a cat of ten who takes insulin twice a day. Her
   sugar is followed minute by minute with Bergman's minimal model, and the
   insulin she can still make with the model of Topp: it grows back while

@@ -23,6 +23,7 @@ U0 Programs()
   "  Hjab;      the paper of a word, folded into a surface\n";
   "  Ldoun;     lead poured in water, melted by Ricci's flow\n";
   "  Jnoun;     a name poured on the floor, left to the game of Life\n";
+  "  Bab;       the gate: gliders judge the game of Life of a name\n";
   "  Chfa;      for Opal: the needle carries her under the ridge\n";
   Color(15, 0);
   "  The sun of knowledge, as Doutte read it (1909)\n";
@@ -225,6 +226,23 @@ U0 About(U8 *name)
     "  Up, Down the pace      -  sweep the salt\n";
     "  Mouse    lay salt; the right button lifts it\n";
     "  Fate(\"m7md\");  the fate in words, without the picture\n";
+  } else if (!StrCmp(name, "Bab")) {
+    AbHead(name, "the gate: Life judged by Life");
+    "A king's gun sends a messenger, a glider, every 30 nights.\n";
+    "Jnoun cross its road on two lanes, a and b. A jinn that\n";
+    "meets a messenger is gone with him: the messenger arrives\n";
+    "if neither came (NOR), the jinn of a if b cleared his road\n";
+    "(AND). The seven gates of logic, one a king, are made of\n";
+    "that meeting and measured first. Then a name is written on\n";
+    "a jadwal of 6 x 6, which lives by Conway's rule: each tile\n";
+    "is judged in seven sittings, six to weigh its neighbours\n";
+    "and Shamhurish's for the verdict, 1368 meetings a night.\n";
+    "Every verdict is checked against the rule.\n\n";
+    "  letters  the name      Enter  judge again\n";
+    "  Left     the one who walks, in place of a name\n";
+    "  Mouse    a tile of the jadwal\n";
+    "  Space    hold          Up, Down  nights a look\n";
+    "  Hukm(\"m7md\");  the judgment in words\n";
   } else if (!StrCmp(name, "Chfa")) {
     AbHead(name, "for Opal, a cat whose sugar stays high");
     "Her sugar is followed minute by minute (Bergman), and the\n";
