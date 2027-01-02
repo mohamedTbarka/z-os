@@ -6,6 +6,16 @@ address space, and its prompt is a compiler: each line you type is turned
 into machine code and executed. Programs run as tasks, each in its own
 window.
 
+![Bab running in Z: a glider gun of the game of Life feeds an AND gate and a NOR gate, and the gates judge a second game of Life.](docs/bab.gif)
+
+`Bab;` above builds logic gates out of gliders in Conway's game of Life and
+uses them to run the game of Life of a name.
+
+A bootable ISO is on the [releases page](https://github.com/mohamedTbarka/z-os/releases):
+`qemu-system-x86_64 -m 128 -cdrom z.iso -boot d`. The
+[website](https://mohamedtbarka.github.io/z/) shows the other programs, and
+[how the prompt compiles a line](https://mohamedtbarka.github.io/z/compiler.html).
+
 ## Build and run
 
 Needs `gcc`, `nasm`, `ld`, `make` and `qemu-system-x86_64`.
