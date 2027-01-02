@@ -11,6 +11,8 @@ CFLAGS := -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector \
           -fno-tree-loop-distribute-patterns --param=min-pagesize=0
 LD := ld
 LDFLAGS := -nostdlib -static --no-warn-rwx-segments -T kernel/linker.ld 
+OBJCOPY := objcopy
+
 # The display to fill: the largest video mode that fits in it is used.
 RES := 1920x1080
 RES_W := $(firstword $(subst x, ,$(RES)))
@@ -54,7 +56,7 @@ $(BUILD)/kernel.elf: $(OBJS) kernel/linker.ld
 	$(LD) $(LDFLAGS) -o $@ $(OBJS)
 
 $(BUILD)/kernel.bin: $(BUILD)/kernel.elf
-	objcopy -O binary $< $@
+	$(OBJCOPY) -O binary $< $@
 
 $(IMG): $(BUILD)/boot.bin $(BUILD)/stage2.bin $(BUILD)/kernel.bin
 	cat $^ > $@
